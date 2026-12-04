@@ -1,6 +1,7 @@
-// Pre-compose normalizer, short-ID asset binder, density linter, and layout-decoupled Markdown plan renderer.
+// Pre-compose normalizer, short-ID asset binder, density linter, semantic upgrade recommender, and layout-decoupled Markdown plan renderer.
 import fs from 'node:fs';
 import path from 'node:path';
+import { recommendSemanticUpgrades, switchMetricComponent, switchNarrativeComponent } from './live-recompose.mjs';
 
 const asList = (v) => (Array.isArray(v) ? v : []);
 const NUM_PREFIX_RE = /^(?:0\d+\s+|\d{1,2}\s*[.、)\]:：]\s*|[一二三四五六七八九十]+\s*[、.．)\]]\s*|[①②③④⑤⑥⑦⑧⑨⑩]\s*)/;
@@ -38,6 +39,17 @@ export function loadMaterialPack({ pack = null, packFile = null, baseDir = proce
   const candidates = [];
   if (packFile) candidates.push(path.resolve(baseDir, packFile));
   candidates.push(path.join(baseDir, 'material-pack.json'));
+  // Auto-discover material-pack.json in immediate child directories (e.g. scratch/ingest/material-pack.json) or parent dir
+  try {
+    for (const entry of fs.readdirSync(baseDir, { withFileTypes: true })) {
+      if (entry.isDirectory() && !entry.name.startsWith('.')) {
+        candidates.push(path.join(baseDir, entry.name, 'material-pack.json'));
+      }
+    }
+    candidates.push(path.join(path.dirname(baseDir), 'material-pack.json'));
+  } catch {
+    // Ignore directory scan errors
+  }
   for (const cand of candidates) {
     if (fs.existsSync(cand) && fs.statSync(cand).isFile()) {
       try {
@@ -391,7 +403,7 @@ function collectPageNumericBlob(page) {
   return parts.filter((x) => x != null).join(' ');
 }
 
-export function normalizeAndLintOutline(rawOutline, { pack = null, packFile = null, baseDir = process.cwd() } = {}) {
+export function normalizeAndLintOutline(rawOutline, { pack = null, packFile = null, baseDir = process.cwd(), applyUpgrades = false } = {}) {
   const outline = structuredClone(rawOutline || {});
   const { pack: resolvedPack, packPath } = loadMaterialPack({ pack, packFile, baseDir });
   const imgById = new Map(asList(resolvedPack?.images).map((img) => [img.id, img]));
@@ -452,13 +464,16 @@ export function normalizeAndLintOutline(rawOutline, { pack = null, packFile = nu
         .filter(Boolean);
     }
 
-    // 2.5 Trim cover/section/closing data > 4 items & normalize page.order aliases / missing photos
-    if (['cover', 'section', 'closing'].includes(page.role) && Array.isArray(page.data) && page.data.length > 4) {
+    // 2.5 Strip ALL data blocks from cover & section slides (pure framing & navigation only); trim closing data > 4
+    if ((page.role === 'cover' || page.role === 'section') && Array.isArray(page.data) && page.data.length > 0) {
+      autoFixes.push({ page: pid, field: 'data', from: `${page.data.length} items`, to: 'removed (cover/section never show data)' });
+      delete page.data;
+    } else if (page.role === 'closing' && Array.isArray(page.data) && page.data.length > 4) {
       autoFixes.push({ page: pid, field: 'data', from: `${page.data.length} items`, to: '4 items' });
       warnings.push({
         page: pid,
-        code: `${page.role}-data-trimmed`,
-        message: `第 ${pageNo} 页 (${pid}) 最多支持 4 项核心指标，已自动保留前 4 项`,
+        code: 'closing-data-trimmed',
+        message: `第 ${pageNo} 页 (${pid}) 收尾页最多支持 4 项核心指标，已自动保留前 4 项`,
       });
       page.data = page.data.slice(0, 4);
     }
@@ -662,15 +677,43 @@ export function normalizeAndLintOutline(rawOutline, { pack = null, packFile = nu
         message: health.suggestion,
       });
     }
+    if (page.role === 'section' && Array.isArray(page.data) && page.data.length >= 2) {
+      warnings.push({
+        page: pid,
+        code: 'section-data-clutter',
+        message: `章节过渡页 (${pid}) 建议聚焦章节定调与本章议题导览（items），将具体业务数据移至后续正文页以保持视觉呼吸感`,
+      });
+    }
+
+    let finalPage = page;
+    let recommendedUpgrades = recommendSemanticUpgrades(finalPage);
+    if (applyUpgrades && recommendedUpgrades.length) {
+      for (const up of recommendedUpgrades) {
+        if (up.slot === 'narrative') {
+          finalPage = switchNarrativeComponent(finalPage, up.to);
+          autoFixes.push({ page: pid, field: 'componentUpgrade', from: up.from, to: up.to });
+        } else if (up.slot === 'metric') {
+          finalPage = switchMetricComponent(finalPage, up.to);
+          autoFixes.push({ page: pid, field: 'componentUpgrade', from: up.from, to: up.to });
+        }
+      }
+      recommendedUpgrades = [];
+    }
+    const finalHealth = finalPage === page ? health : evaluatePageHealth(finalPage);
+
     pagesReport.push({
       pageNo,
       id: pid,
-      role: page.role || 'summary',
+      role: finalPage.role || 'summary',
       keyLine: effectiveKl,
-      ...health,
+      readerTask: finalPage.readerTask,
+      evidenceReason: finalPage.evidenceReason,
+      selectionNote: finalPage.selectionNote,
+      ...finalHealth,
+      recommendedUpgrades,
     });
 
-    return page;
+    return finalPage;
   });
 
   // Check monotony (>= 3 consecutive content pages with only items or only metrics)
@@ -722,25 +765,44 @@ export function normalizeAndLintOutline(rawOutline, { pack = null, packFile = nu
 }
 
 export function renderOutlinePlanMarkdown(outline, report) {
+  const pages = report.pages || [];
+  const roleCount = (r) => pages.filter((p) => p.role === r).length;
+  const coverN = roleCount('cover');
+  const secN = roleCount('section');
+  const closeN = roleCount('closing');
+  const contentN = Math.max(0, pages.length - coverN - secN - closeN);
+  const upgradeCount = pages.reduce((acc, p) => acc + (p.recommendedUpgrades?.length || 0), 0);
+
   const lines = [
     `# 大纲预检与排版映射方案：${outline.title || '工作汇报'}`,
     '',
+    `- **听众与用途**：${outline.audience || "未注明"} · ${outline.goal || "未注明"}`,
     `- **周期**：${outline.period || '未指定'} · **默认配色**：\`${outline.palette || 'blue-gold'}\` · **总页数**：${outline.pages.length} 页`,
-    `- **短 ID 绑定**：已自动解析图片 ${report.resolvedPhotosCount} 处、表格 ${report.resolvedTablesCount} 张`,
-    `- **自动清洗**：${report.autoFixes.length} 项（去双序号 / 补全百分比 / 数值焦点高亮）`,
+    `- **节奏配比**：封面 ${coverN} 页 · 章节过渡 ${secN} 页 · 核心论证 ${contentN} 页 · 收尾 ${closeN} 页`,
+    `- **短 ID 绑定**：已自动解析图片 ${report.resolvedPhotosCount} 处、表格 ${report.resolvedTablesCount} 张 · **自动清洗**：${report.autoFixes.length} 项`,
+    ...(upgradeCount ? [`- **高阶组件升维建议**：识别到 ${upgradeCount} 处基础列表/卡片可升维为高阶商业图表（工作台支持一键跨组件变形，也可加 \`--apply-upgrades\` 自动应用）`] : []),
     '',
     '## 逐页叙事结构与组件映射（版式解耦）',
     '',
-    '| 页码 | 角色 | 核心结论（KeyLine） | 信息关系组件 | 负载度 |',
-    '|---|---|---|---|---|',
+    '| 页码 | 角色 | 核心结论（KeyLine） | 听众问题 | 保留证据的理由 | 信息关系组件 | 负载度 | 可升维高阶组件 |',
+    '|---|---|---|---|---|---|---|---|',
   ];
 
   const statusBadge = { balanced: '✅ 均衡', overload: '⚠️ 过载建议拆页', sparse: '💡 偏空建议补充' };
   const roleLabel = { cover: '`cover` (封面)', section: '`section` (章节页)', closing: '`closing` (收尾页)' };
-  for (const pr of report.pages) {
+  for (const pr of pages) {
     const comps = pr.activeZones.join(' + ') || '-';
     const kl = (pr.keyLine || '').replace(/\|/g, '／');
-    lines.push(`| P${pr.pageNo} (\`${pr.id}\`) | ${roleLabel[pr.role] || `\`${pr.role}\``} | ${kl} | \`${comps}\` | ${statusBadge[pr.status] || pr.status} (${pr.loadScore}) |`);
+    const upHint = pr.recommendedUpgrades?.length
+      ? pr.recommendedUpgrades.map((u) => `✨ \`${u.to}\``).join(' / ')
+      : '-';
+    const cell = value => String(value || '—').replace(/\|/g, '／').replace(/\s*\n\s*/g, ' ');
+    lines.push(`| P${pr.pageNo} (\`${pr.id}\`) | ${roleLabel[pr.role] || `\`${pr.role}\``} | ${kl} | ${cell(pr.readerTask)} | ${cell(pr.evidenceReason)} | \`${comps}\` | ${statusBadge[pr.status] || pr.status} (${pr.loadScore}) | ${upHint} |`);
+  }
+
+  const choices = pages.filter(p => p.selectionNote);
+  if (choices.length) {
+    lines.push('', '## 有争议材料的去向', '', ...choices.map(p => `- P${p.pageNo} · ${p.selectionNote}`));
   }
 
   if (report.warnings.length) {

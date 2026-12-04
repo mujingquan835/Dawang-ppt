@@ -17,6 +17,7 @@ import { materializeElements, syncCompositionTextState } from '../scene/model.mj
 import { mergeEditorState } from '../project/import-goal.mjs';
 import { applyEditCommand } from './commands.mjs';
 import { mountInspector, mountDeckPanel, mountMultiInspector } from './inspector.jsx';
+import { recomposeSingleSlide } from '../authoring/live-recompose.mjs';
 import { collectProjectFromIr } from '../export/ir-collect.mjs';
 import { composeEditablePptx } from '../export/pptx-core.mjs';
 import { mountDeckRuntime } from '../shell/runtime.mjs';
@@ -97,6 +98,7 @@ if (seed) {
   };
 
   function syncInPlace() {
+    if (restoring) return project;
     pendingTextSync = false;
     project = mergeEditorState(project, { ...project.editorState.legacy, ...runtime.orderState() }, { bump: false });
     const activeSection = document.querySelector('#deck > .fusion-slide.active');
@@ -202,15 +204,16 @@ if (seed) {
     if (exportBusy) return false;
     cropEditor?.cancel();
     restoring = true;
+    pendingTextSync = false;
     try {
       const previousSelection = [...selectedList];
       project = assetPool.tokenizeProject(structuredClone(snapshot));
       project.revision = savedRevision;
       editVersion++;
       ensureSlideSections();
+      for (const s of project.slides) if (s.mode === 'composition') redraw(s.slideId);
       applySnapshot(project.editorState);
       setSelectionList(previousSelection);
-      for (const s of project.slides) if (s.mode === 'composition') redraw(s.slideId);
       runtime.renderRail();
       refreshSelection();
       scheduleDraft();
@@ -271,7 +274,7 @@ if (seed) {
         const targetSec = sections().find((s) => s.dataset.slideId === r.newSlideId);
         if (targetSec) runtime.show(targetSec, { force: true });
       }
-    } else if (normalizedCmd.type === 'switch-layout') {
+    } else if (normalizedCmd.type === 'switch-layout' || normalizedCmd.type === 'replace-slide-composition') {
       setSelectionList([]);
       redraw(normalizedCmd.slideId);
       requestAnimationFrame(() => runtime.renderRail());
@@ -556,6 +559,28 @@ if (seed) {
     const res = apply({ type: 'switch-layout', slideId: target, layoutId });
     if (res?.ok) status(`已切换当前页版式：${res.layoutName || layoutId}（⌘Z 可撤销）`);
   }
+  async function recomposeSlide(nextSemanticPage, message = '已自动重排当前页', slideId) {
+    const target = slideId || activeSlideId();
+    if (!target || !nextSemanticPage || !window.__canEditDeck?.()) return { ok: false };
+    try {
+      const rebuilt = await recomposeSingleSlide({
+        semanticPage: nextSemanticPage,
+        project: sync(),
+        slideId: target,
+        resolveAssetUrl: (u) => assetPool.resolve(u),
+      });
+      const res = apply({
+        type: 'replace-slide-composition',
+        slideId: target,
+        ...rebuilt,
+      });
+      if (res?.ok) status(`${message}（⌘Z 可撤销）`);
+      return res;
+    } catch (err) {
+      status('自动重排未通过（可能内容超载）：' + (err?.message || String(err)));
+      return { ok: false, error: err };
+    }
+  }
 
   const api = {
     isExporting: () => exportBusy,
@@ -574,6 +599,7 @@ if (seed) {
     duplicateSlide,
     switchPalette,
     switchLayout,
+    recomposeSlide,
     apply,
     save: (options = {}) => (portable() && !options.fileHandle ? saveControls.run() : save(options)),
     undo: () => window.__deckUndo.undo(),
@@ -644,6 +670,7 @@ if (seed) {
         throw error;
       }
     } else {
+      saveControls?.changed();
       await download(blob, htmlFilename());
     }
     if (fileHandle) {
@@ -667,7 +694,9 @@ if (seed) {
     save,
     validateSource: async (handle) => {
       const file = await handle.getFile();
-      if (location.protocol === 'file:' && file.name !== htmlFilename()) throw Error('请选择当前打开的原HTML：' + htmlFilename());
+      if (location.protocol === 'file:' && file.name !== htmlFilename()) {
+        throw new DOMException('请选择当前打开的原HTML：' + htmlFilename(), 'SourceFileMismatch');
+      }
       const source = extractPortableProject(await file.text());
       if (source.requirements.projectId !== project.requirements.projectId) throw Error('所选文件不属于当前演示稿，请重新关联原HTML');
     },
@@ -744,6 +773,7 @@ if (seed) {
 
   // Keep right-hand Layout Switcher synced whenever the user navigates between slides
   window.addEventListener('deck-slide-change', () => {
+    if (restoring) return;
     clearSelection();
   });
 
@@ -1391,6 +1421,7 @@ if (seed) {
     const slideId = node.closest('.slide')?.dataset.slideId;
     const elementId = node.dataset.fusionElement;
     if (slideId && elementId) {
+      if (document.getElementById('fusion-inspector')?.contains(document.activeElement)) document.activeElement.blur();
       setSelectionList([{ slideId, elementId }]);
       refreshSelection();
     }
@@ -1538,6 +1569,7 @@ if (seed) {
   });
   addEventListener('blur', cancelDrag);
   addEventListener('deck-slide-change', () => {
+    if (restoring) return;
     cropEditor?.cancel();
     cancelDrag();
     syncEditorMode();

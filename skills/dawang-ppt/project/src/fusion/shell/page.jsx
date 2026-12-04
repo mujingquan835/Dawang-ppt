@@ -142,6 +142,18 @@ export function editorBundle() {
       define: { 'process.env.NODE_ENV': '"production"' },
     });
     fs.renameSync(tmp, file);
+    const distDir = path.dirname(file);
+    const keepName = path.basename(file);
+    const cutoff = Date.now() - 60_000;
+    try {
+      for (const name of fs.readdirSync(distDir)) {
+        if (name === keepName || !/^fusion-editor-[0-9a-f]+\.js$/.test(name)) continue;
+        const stale = path.join(distDir, name);
+        if (fs.statSync(stale).mtimeMs < cutoff) fs.rmSync(stale, { force: true });
+      }
+    } catch {
+      // Ignore concurrent cleanup races
+    }
   }
   return file;
 }
@@ -162,22 +174,28 @@ export function writeDeck(project, outFile) {
   return { revision: project.revision, slides: project.slides.length, outFile };
 }
 
+const LIVE_UI_GLYPH_SEED = '现状痛点根因定位核心解法落地保障多层战略支撑体系顶层标准化推进闭环链路优先级矩阵重点攻坚快速推进稳步运营持续观察风险识别应对预案要素档案增长飞轮正循环协同驱动引擎关键指标达成率目标贡献排行结构构成拆解分项周期达标追踪阶段里程碑结果跨模块任务主线本章导览精修推荐旗舰聚光百分比万亿次家套单条项';
+
 function collectProjectText(project) {
-  const chunks = [project?.requirements?.title || ''];
-  const walk = (v) => {
+  const chunks = [project?.requirements?.title || '', LIVE_UI_GLYPH_SEED];
+  const SKIP_TEXT_KEYS = new Set(['id', 'slideId', 'styleId', 'activeLayoutId', 'preview', 'mode', 'type', 'fit', 'role', 'tone', 'status', 'shape']);
+  const walk = (v, inSemantic = false) => {
     if (typeof v === 'string') {
-      if (v.length <= 2000 && !v.startsWith('data:') && !v.startsWith('portable-asset:')) chunks.push(v);
+      if (v.length <= 2000 && !v.startsWith('data:') && !v.startsWith('portable-asset:') && !v.startsWith('#')) chunks.push(v);
     } else if (Array.isArray(v)) {
-      for (const x of v) walk(x);
+      for (const x of v) walk(x, inSemantic);
     } else if (v && typeof v === 'object') {
       for (const [k, val] of Object.entries(v)) {
-        if (k === 'text' || k === 'label' || k === 'title' || k === 'alt' || k === 'runs' || k === 'elements' || k === 'objects' || k === 'slides' || k === 'data' || k === 'nodes' || k === 'rows' || k === 'columns') {
-          walk(val);
+        if (MEDIA_KEYS.has(k) || SKIP_TEXT_KEYS.has(k)) continue;
+        if (k === 'semanticPage') {
+          walk(val, true);
+        } else if (inSemantic || k === 'text' || k === 'label' || k === 'title' || k === 'alt' || k === 'runs' || k === 'elements' || k === 'objects' || k === 'slides' || k === 'data' || k === 'nodes' || k === 'rows' || k === 'columns') {
+          walk(val, inSemantic);
         }
       }
     }
   };
-  walk(project.slides);
+  walk(project.slides, false);
   return [...new Set(chunks.join(''))].join('');
 }
 

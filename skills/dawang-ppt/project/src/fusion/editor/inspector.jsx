@@ -1,8 +1,23 @@
 import { materializeElements } from "../scene/model.mjs";
 import { draftedShownBy } from "../authoring/drafted.mjs";
 import { REPORT_PALETTES } from "./palette-switch.mjs";
+import {
+  METRIC_COMPONENT_OPTIONS,
+  NARRATIVE_COMPONENT_OPTIONS,
+  ROADMAP_COMPONENT_OPTIONS,
+  detectActiveMetricKind,
+  detectActiveNarrativeKind,
+  detectActiveRoadmapKind,
+  extractMetricRecords,
+  extractNarrativeEntries,
+  extractRoadmapStages,
+  switchMetricComponent,
+  switchNarrativeComponent,
+  switchRoadmapComponent,
+} from "../authoring/live-recompose.mjs";
 
 const inspectorSections = new Map();
+const quickEditOpenSlides = new Set();
 const FOCUSABLE = "input,select,button,summary";
 let pendingFocus = null;
 const focusables = (root) => [...root.querySelectorAll(FOCUSABLE)].filter((el) => !el.disabled && el.offsetParent !== null);
@@ -179,6 +194,9 @@ export function mountDeckPanel(container, api) {
       if (kind === "exec") {
         return `<svg viewBox="0 0 80 45" fill="none"><rect x="5" y="4" width="70" height="5" rx="2" fill="#E2E8F0"/><rect x="7" y="5" width="16" height="3" rx="1.5" fill="${priCol}"/><rect x="5" y="13" width="33" height="10" rx="2.5" fill="${priCol}" opacity=".2"/><rect x="42" y="13" width="33" height="10" rx="2.5" fill="${popCol}" opacity=".25"/><rect x="5" y="26" width="70" height="14" rx="2.5" fill="#fff" stroke="${priCol}" stroke-width="1"/></svg>`;
       }
+      if (kind === "dark") {
+        return `<svg viewBox="0 0 80 45" fill="none"><rect x="0" y="0" width="80" height="45" rx="3" fill="#0C1526"/><rect x="5" y="5" width="24" height="4" rx="1.5" fill="${popCol}"/><rect x="5" y="12" width="70" height="10" rx="2.5" fill="#172846" stroke="#2D4A77" stroke-width="1"/><rect x="5" y="25" width="33" height="15" rx="2.5" fill="#15233D" stroke="${popCol}" stroke-width="1"/><rect x="42" y="25" width="33" height="15" rx="2.5" fill="#15233D" stroke="#2D4A77" stroke-width="1"/></svg>`;
+      }
       return `<svg viewBox="0 0 80 45" fill="none"><rect x="5" y="5" width="34" height="4" rx="1.5" fill="${priCol}"/><rect x="5" y="13" width="70" height="10" rx="2" fill="${priCol}" opacity=".18"/><rect x="5" y="26" width="33" height="14" rx="2" fill="#CBD5E1"/><rect x="42" y="26" width="33" height="14" rx="2" fill="#CBD5E1"/></svg>`;
     };
 
@@ -198,6 +216,376 @@ export function mountDeckPanel(container, api) {
     }
     laySec.append(layGrid);
     container.append(laySec);
+  }
+
+  // Card 1.7: Cross-Component Morphing ("跨组件变形") & Structured Quick-Data Auto-Reflow ("数据快编 · 增删自动重排")
+  const semPage = slide?.semanticPage;
+  if (semPage && api.recomposeSlide) {
+    const activeMetricKind = detectActiveMetricKind(semPage);
+    const activeNarrativeKind = detectActiveNarrativeKind(semPage);
+    const activeRoadmapKind = detectActiveRoadmapKind(semPage);
+
+    if (activeMetricKind || activeNarrativeKind || activeRoadmapKind) {
+      const morphSec = document.createElement("div");
+      morphSec.className = "deck-panel-section";
+      const morphTitle = document.createElement("div");
+      morphTitle.className = "deck-panel-sec-title";
+      morphTitle.innerHTML = "<span>跨组件变形</span><span>零丢数据重排</span>";
+      morphSec.append(morphTitle);
+
+      const renderMorphGroup = (groupLabel, activeKind, options, onPick) => {
+        if (!activeKind) return;
+        const grp = document.createElement("div");
+        grp.className = "fi-morph-group";
+        const sub = document.createElement("div");
+        sub.className = "fi-morph-sub";
+        sub.textContent = groupLabel;
+        grp.append(sub);
+        const chips = document.createElement("div");
+        chips.className = "fi-morph-chips";
+        for (const opt of options) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          const isCur = opt.kind === activeKind;
+          btn.className = "fi-morph-chip" + (isCur ? " is-active" : "");
+          btn.dataset.morphKind = opt.kind;
+          btn.textContent = opt.name;
+          btn.title = `将本区转换为「${opt.name}」并自动重排`;
+          btn.onclick = () => {
+            if (isCur) return;
+            onPick(opt);
+          };
+          chips.append(btn);
+        }
+        grp.append(chips);
+        morphSec.append(grp);
+      };
+
+      renderMorphGroup("指标数据形态", activeMetricKind, METRIC_COMPONENT_OPTIONS, (opt) => {
+        const nextPage = switchMetricComponent(semPage, opt.kind);
+        api.recomposeSlide(nextPage, `已切换数据组件为「${opt.name}」`, slide.slideId);
+      });
+      renderMorphGroup("内容逻辑形态", activeNarrativeKind, NARRATIVE_COMPONENT_OPTIONS, (opt) => {
+        const nextPage = switchNarrativeComponent(semPage, opt.kind);
+        api.recomposeSlide(nextPage, `已切换逻辑组件为「${opt.name}」`, slide.slideId);
+      });
+      renderMorphGroup("排期目标形态", activeRoadmapKind, ROADMAP_COMPONENT_OPTIONS, (opt) => {
+        const nextPage = switchRoadmapComponent(semPage, opt.kind);
+        api.recomposeSlide(nextPage, `已切换排期组件为「${opt.name}」`, slide.slideId);
+      });
+
+      container.append(morphSec);
+    }
+
+    // Structured Quick-Data Editor (Add / Remove / Edit items & metrics -> instant deterministic auto-reflow)
+    const qeSec = document.createElement("div");
+    qeSec.className = "deck-panel-section";
+    const isSpecialRole = ["cover", "section", "closing"].includes(semPage.role);
+    const isOpen = quickEditOpenSlides.has(slide.slideId);
+    const qeHead = document.createElement("div");
+    qeHead.className = "deck-panel-sec-title fi-qe-toggle";
+    qeHead.innerHTML = `<span>结构化增删重排</span><button type="button" class="fi-qe-toggle-btn">${isOpen ? "收起 ▴" : "展开快编 ▾"}</button>`;
+    qeHead.onclick = () => {
+      if (quickEditOpenSlides.has(slide.slideId)) quickEditOpenSlides.delete(slide.slideId);
+      else quickEditOpenSlides.add(slide.slideId);
+      mountDeckPanel(container, api);
+    };
+    qeSec.append(qeHead);
+
+    if (isOpen) {
+      const body = document.createElement("div");
+      body.className = "fi-qe-body";
+      const workingPage = structuredClone(semPage);
+      const klText = typeof workingPage.keyLine === "string" ? workingPage.keyLine : (workingPage.keyLine?.text || "");
+
+      // 1. Headline input
+      const klWrap = document.createElement("label");
+      klWrap.className = "fi-qe-field";
+      klWrap.innerHTML = "<span>本页核心结论标题</span>";
+      const klInput = document.createElement("input");
+      klInput.type = "text";
+      klInput.className = "fi-qe-input";
+      klInput.value = klText;
+      klWrap.append(klInput);
+      body.append(klWrap);
+
+      // 2. Metrics list (content metric slot OR closing data; cover & section never show data)
+      const allowsSpecialMetrics = semPage.role === "closing";
+      const metricState = isSpecialRole
+        ? {
+            kind: allowsSpecialMetrics ? "data" : null,
+            records: allowsSpecialMetrics
+              ? (Array.isArray(workingPage.data) ? workingPage.data : []).map((d, i) => ({
+                  label: d.label || `指标 ${i + 1}`,
+                  value: String(d.value ?? "0"),
+                  unit: d.unit || "",
+                  target: d.target ?? "",
+                  delta: d.delta ?? "",
+                  highlight: Boolean(d.highlight || i === 0),
+                }))
+              : [],
+          }
+        : extractMetricRecords(workingPage);
+
+      const metricInputs = [];
+      if (metricState.kind) {
+        const mBox = document.createElement("div");
+        mBox.className = "fi-qe-list";
+        const mBar = document.createElement("div");
+        mBar.className = "fi-qe-list-hd";
+        mBar.innerHTML = `<span>数据指标 (${metricState.records.length})</span>`;
+        const addMBtn = document.createElement("button");
+        addMBtn.type = "button";
+        addMBtn.className = "fi-qe-mini-btn";
+        addMBtn.textContent = "+ 新增指标";
+        addMBtn.onclick = () => {
+          if (isSpecialRole && metricState.records.length >= 4) return;
+          const curRecords = collectCurrentMetrics();
+          curRecords.push({ label: `新增指标 ${curRecords.length + 1}`, value: "100", unit: "%", highlight: false });
+          commitAll(curRecords, null, null, "已新增指标并自动等宽重排");
+        };
+        mBar.append(addMBtn);
+        mBox.append(mBar);
+
+        metricState.records.forEach((rec, idx) => {
+          const row = document.createElement("div");
+          row.className = "fi-qe-metric-row";
+          const iLbl = document.createElement("input");
+          iLbl.type = "text";
+          iLbl.className = "fi-qe-input";
+          iLbl.placeholder = "名称";
+          iLbl.value = rec.label || "";
+          const iVal = document.createElement("input");
+          iVal.type = "text";
+          iVal.className = "fi-qe-input fi-qe-val";
+          iVal.placeholder = "数值";
+          iVal.value = rec.value || "";
+          const iUnit = document.createElement("input");
+          iUnit.type = "text";
+          iUnit.className = "fi-qe-input fi-qe-unit";
+          iUnit.placeholder = "单位";
+          iUnit.value = rec.unit || "";
+          const delBtn = document.createElement("button");
+          delBtn.type = "button";
+          delBtn.className = "fi-qe-del";
+          delBtn.title = "删除该项并自动重排";
+          delBtn.textContent = "×";
+          delBtn.onclick = () => {
+            const curRecords = collectCurrentMetrics().filter((_, k) => k !== idx);
+            commitAll(curRecords, null, null, "已删除指标并自动等宽重排");
+          };
+          metricInputs.push({ rec, iLbl, iVal, iUnit });
+          row.append(iLbl, iVal, iUnit, delBtn);
+          mBox.append(row);
+        });
+        body.append(mBox);
+      }
+
+      // 3. Narrative items / entries list (either content narrative slot OR section/closing items)
+      const narState = isSpecialRole
+        ? {
+            kind: workingPage.role !== "cover" ? "items" : null,
+            entries: (Array.isArray(workingPage.items) ? workingPage.items : []).map((it, i) => ({
+              title: it.title || `要点 ${i + 1}`,
+              detail: it.detail || "",
+            })),
+          }
+        : extractNarrativeEntries(workingPage);
+
+      const narInputs = [];
+      if (narState.kind || (isSpecialRole && workingPage.role !== "cover")) {
+        const nBox = document.createElement("div");
+        nBox.className = "fi-qe-list";
+        const nBar = document.createElement("div");
+        nBar.className = "fi-qe-list-hd";
+        nBar.innerHTML = `<span>要点/逻辑条目 (${narState.entries.length})</span>`;
+        const addNBtn = document.createElement("button");
+        addNBtn.type = "button";
+        addNBtn.className = "fi-qe-mini-btn";
+        addNBtn.textContent = "+ 新增条目";
+        addNBtn.onclick = () => {
+          const curEntries = collectCurrentNarrative();
+          curEntries.push({ title: `新增要点 ${curEntries.length + 1}`, detail: "补充核心行动事实或关键量化成效" });
+          commitAll(null, curEntries, null, "已新增条目并自动重排");
+        };
+        nBar.append(addNBtn);
+        nBox.append(nBar);
+
+        narState.entries.forEach((ent, idx) => {
+          const card = document.createElement("div");
+          card.className = "fi-qe-item-card";
+          const topRow = document.createElement("div");
+          topRow.className = "fi-qe-item-top";
+          const iTit = document.createElement("input");
+          iTit.type = "text";
+          iTit.className = "fi-qe-input";
+          iTit.placeholder = "短标题";
+          iTit.value = ent.title || "";
+          const upBtn = document.createElement("button");
+          upBtn.type = "button";
+          upBtn.className = "fi-qe-del";
+          upBtn.textContent = "↑";
+          upBtn.title = "上移";
+          upBtn.disabled = idx === 0;
+          upBtn.onclick = () => {
+            const arr = collectCurrentNarrative();
+            [arr[idx - 1], arr[idx]] = [arr[idx], arr[idx - 1]];
+            commitAll(null, arr, null, "已调整条目顺序并重排");
+          };
+          const delBtn = document.createElement("button");
+          delBtn.type = "button";
+          delBtn.className = "fi-qe-del";
+          delBtn.textContent = "×";
+          delBtn.title = "删除该条并自动重排";
+          delBtn.onclick = () => {
+            const arr = collectCurrentNarrative().filter((_, k) => k !== idx);
+            commitAll(null, arr, null, "已删除条目并自动重排");
+          };
+          topRow.append(iTit, upBtn, delBtn);
+          const iDet = document.createElement("input");
+          iDet.type = "text";
+          iDet.className = "fi-qe-input fi-qe-sub";
+          iDet.placeholder = "详细说明";
+          iDet.value = ent.detail || "";
+          narInputs.push({ ent, iTit, iDet });
+          card.append(topRow, iDet);
+          nBox.append(card);
+        });
+        body.append(nBox);
+      }
+
+      // 4. Roadmap stages list (periods / okr / gantt)
+      const roadState = isSpecialRole ? { kind: null, stages: [] } : extractRoadmapStages(workingPage);
+      const roadInputs = [];
+      if (roadState.kind) {
+        const rBox = document.createElement("div");
+        rBox.className = "fi-qe-list";
+        const rBar = document.createElement("div");
+        rBar.className = "fi-qe-list-hd";
+        rBar.innerHTML = `<span>阶段/目标节点 (${roadState.stages.length})</span>`;
+        const addRBtn = document.createElement("button");
+        addRBtn.type = "button";
+        addRBtn.className = "fi-qe-mini-btn";
+        addRBtn.textContent = "+ 新增阶段";
+        addRBtn.onclick = () => {
+          const arr = collectCurrentRoadmap();
+          arr.push({ label: `阶段 ${arr.length + 1}`, title: "新里程碑", detail: "关键推进任务" });
+          commitAll(null, null, arr, "已新增阶段并自动重排");
+        };
+        rBar.append(addRBtn);
+        rBox.append(rBar);
+
+        roadState.stages.forEach((stg, idx) => {
+          const card = document.createElement("div");
+          card.className = "fi-qe-item-card";
+          const topRow = document.createElement("div");
+          topRow.className = "fi-qe-item-top";
+          const iLbl = document.createElement("input");
+          iLbl.type = "text";
+          iLbl.className = "fi-qe-input fi-qe-unit";
+          iLbl.value = stg.label || "";
+          const iTit = document.createElement("input");
+          iTit.type = "text";
+          iTit.className = "fi-qe-input";
+          iTit.value = stg.title || "";
+          const delBtn = document.createElement("button");
+          delBtn.type = "button";
+          delBtn.className = "fi-qe-del";
+          delBtn.textContent = "×";
+          delBtn.onclick = () => {
+            const arr = collectCurrentRoadmap().filter((_, k) => k !== idx);
+            commitAll(null, null, arr, "已删除阶段并自动重排");
+          };
+          topRow.append(iLbl, iTit, delBtn);
+          const iDet = document.createElement("input");
+          iDet.type = "text";
+          iDet.className = "fi-qe-input fi-qe-sub";
+          iDet.value = stg.detail || "";
+          roadInputs.push({ stg, iLbl, iTit, iDet });
+          card.append(topRow, iDet);
+          rBox.append(card);
+        });
+        body.append(rBox);
+      }
+
+      function collectCurrentMetrics() {
+        return metricInputs.map(({ rec, iLbl, iVal, iUnit }) => ({
+          ...rec,
+          label: iLbl.value.trim(),
+          value: iVal.value.trim(),
+          unit: iUnit.value.trim(),
+        }));
+      }
+      function collectCurrentNarrative() {
+        return narInputs.map(({ ent, iTit, iDet }) => ({
+          ...ent,
+          title: iTit.value.trim(),
+          detail: iDet.value.trim(),
+        }));
+      }
+      function collectCurrentRoadmap() {
+        return roadInputs.map(({ stg, iLbl, iTit, iDet }) => ({
+          ...stg,
+          label: iLbl.value.trim(),
+          title: iTit.value.trim(),
+          detail: iDet.value.trim(),
+        }));
+      }
+
+      function commitAll(overrideMetrics = null, overrideNar = null, overrideRoad = null, msg = "已应用结构化修改并自动重排本页") {
+        let next = structuredClone(workingPage);
+        const nextKl = klInput.value.trim();
+        if (nextKl) {
+          next.keyLine = typeof next.keyLine === "object" && next.keyLine
+            ? { ...next.keyLine, text: nextKl }
+            : { text: nextKl, source: "quoted", from: "editor" };
+        }
+        const mRecs = overrideMetrics ?? (metricInputs.length || isSpecialRole ? collectCurrentMetrics() : null);
+        const nEnts = overrideNar ?? (narInputs.length || (isSpecialRole && next.role !== "cover") ? collectCurrentNarrative() : null);
+        const rStgs = overrideRoad ?? (roadInputs.length ? collectCurrentRoadmap() : null);
+
+        if (isSpecialRole) {
+          if (mRecs) {
+            next.data = mRecs
+              .filter((r) => r.label || r.value)
+              .slice(0, 4)
+              .map((r, i) => ({
+                label: r.label,
+                value: r.value,
+                ...(r.unit ? { unit: r.unit } : {}),
+                ...(r.target ? { target: r.target } : {}),
+                ...(r.highlight || i === 0 ? { highlight: true } : {}),
+              }));
+          }
+          if (nEnts && next.role !== "cover") {
+            next.items = nEnts
+              .filter((e) => e.title || e.detail)
+              .slice(0, next.role === "closing" ? 4 : 5)
+              .map((e) => ({ title: e.title, detail: e.detail }));
+          }
+        } else {
+          if (mRecs !== null) {
+            next = switchMetricComponent(next, metricState.kind || "data", mRecs);
+          }
+          if (nEnts !== null) {
+            next = switchNarrativeComponent(next, narState.kind || "items", nEnts);
+          }
+          if (rStgs !== null) {
+            next = switchRoadmapComponent(next, roadState.kind || "periods", rStgs);
+          }
+        }
+        api.recomposeSlide(next, msg, slide.slideId);
+      }
+
+      const applyBtn = document.createElement("button");
+      applyBtn.type = "button";
+      applyBtn.className = "fi-qe-apply-btn";
+      applyBtn.textContent = "⚡ 应用修改并自动重排本页";
+      applyBtn.onclick = () => commitAll();
+      body.append(applyBtn);
+      qeSec.append(body);
+    }
+    container.append(qeSec);
   }
 
   // Card 2: One-Click Whole-Deck Palette Switcher (all 9+2 official 3-tone palettes)
@@ -280,7 +668,7 @@ function mountInspector(panel, selection, api) {
   };
   queueMicrotask(() => {
     if (!box.isConnected) return;
-    if (restoreFocus !== null) {
+    if (restoreFocus !== null && (!document.activeElement || document.activeElement === document.body || box.contains(document.activeElement))) {
       focusables(box)[restoreFocus]?.focus(shouldScrollToFocus ? undefined : { preventScroll: true });
     }
     if (!shouldScrollToFocus) restoreScroll();
@@ -555,9 +943,21 @@ function mountInspector(panel, selection, api) {
     sizeInp.type = "number";
     sizeInp.min = "4";
     sizeInp.step = "0.5";
+    sizeInp.setAttribute("aria-label", "字号（pt）");
     sizeInp.value = String(ptVal);
     sizeInp.onchange = () => { const v = Number(sizeInp.value); if (v > 0) textStyle({ fontSize: v * 2 }); };
-    sizeInp.onkeydown = (ev) => { if (ev.key === "Enter") { ev.preventDefault(); sizeInp.blur(); } ev.stopPropagation(); };
+    sizeInp.onkeydown = (ev) => {
+      if (ev.key === "Enter") { ev.preventDefault(); sizeInp.blur(); }
+      if (ev.key === "Tab") {
+        const list = focusables(box), next = list.indexOf(sizeInp) + (ev.shiftKey ? -1 : 1);
+        if (next < 0 || next >= list.length) { ev.stopPropagation(); return; }
+        ev.preventDefault();
+        pendingFocus = next;
+        sizeInp.blur();
+        if (box.isConnected) { const target = focusables(box)[pendingFocus]; pendingFocus = null; target?.focus(); }
+      }
+      ev.stopPropagation();
+    };
     const plus = document.createElement("button");
     plus.type = "button";
     plus.textContent = "+";
@@ -641,7 +1041,8 @@ function mountInspector(panel, selection, api) {
       });
       button("转为纯文本（清除句内样式）", () => apply({ type: "text", text: latestElement().text, resetRuns: true }));
     } else {
-      field("文本内容", e.text, (text) => apply({ type: "text", text }));
+      const plainInput = field("文本内容", e.text, (text) => apply({ type: "text", text }));
+      plainInput.setAttribute("aria-label", "文字");
     }
     container = box;
   }
@@ -775,7 +1176,7 @@ function mountInspector(panel, selection, api) {
     restoreScroll();
     return;
   }
-  container = section("fusion-semantic-props", "组合数据结构", false);
+  container = section("fusion-semantic-props", "组合数据结构", true);
   const editItem = (key, id, idField, fieldName, value) => {
     const data = structuredClone(current().data), item = data[key].find((n) => n[idField] === id);
     item[fieldName] = value;

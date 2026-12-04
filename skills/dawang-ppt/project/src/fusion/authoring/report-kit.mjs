@@ -24,14 +24,14 @@ export function answerBlock({ id, x, y, width, height, label, value, unit, note,
   const h = Math.max(need, height || 0), top = y + Math.round((h - need) / 2) + pad, elements = [];
   elements.push({ type: 'shape', id: `${id}-block`, component: 'answerBlock', bounds: [x, y, width, h], style: { fill: fill || r.primary, radius: theme.radius ?? 0 } });
   let cy = top;
-  if (label) { elements.push(textElement({ id: `${id}-label`, text: label, bounds: [x + pad, cy, iw, 36], style: theme.font(26, { fontWeight: 700, color: 'rgba(255, 255, 255, 0.82)' }) })); cy += 44; }
-  elements.push(textElement({ id: `${id}-value`, text: `${value}${unit ? ' ' + unit : ''}`, runs: valueRuns(value, unit, size, p.inverse), bounds: [x + pad, cy, iw, valueH], style: theme.font(size, { fontWeight: 800, color: p.inverse, lineHeight: 1.15 }) }));
+  if (label) { elements.push(textElement({ id: `${id}-label`, text: label, bounds: [x + pad, cy, iw, 36], style: theme.font(26, { fontWeight: 700, color: r.onPrimary }) })); cy += 44; }
+  elements.push(textElement({ id: `${id}-value`, text: `${value}${unit ? ' ' + unit : ''}`, runs: valueRuns(value, unit, size, r.onPrimary), bounds: [x + pad, cy, iw, valueH], style: theme.font(size, { fontWeight: 800, color: r.onPrimary, lineHeight: 1.15 }) }));
   cy += valueH;
-  if (note) elements.push(textElement({ id: `${id}-note`, text: note, bounds: [x + pad, cy + 12, iw, noteH], style: theme.font(26, { color: p.inverse, lineHeight: 1.4 }) }));
+  if (note) elements.push(textElement({ id: `${id}-note`, text: note, bounds: [x + pad, cy + 12, iw, noteH], style: theme.font(26, { color: r.onPrimary, lineHeight: 1.4 }) }));
   // Like a metric tile, a wide empty strip on the right gets an icon (same rule, same 56px minimum).
   const content = Math.max(label ? textWidth(label, 26) : 0, textWidth(String(value), size) + (unit ? textWidth(' ' + unit, Math.round(size * 0.4)) : 0), note ? Math.min(iw, textWidth(note, 26)) : 0);
   const iconS = Math.round(Math.min(180, h - 48, iw - content - 32));
-  if (iconS >= 56) elements.push(...iconElements({ id: `${id}-block`, name: pickIcon(`${label || ''}${unit || ''}${note || ''}`), bounds: [x + width - pad - iconS, y + Math.round((h - iconS) / 2), iconS], color: p.inverse, disc: 'rgba(255, 255, 255, 0.14)' }));
+  if (iconS >= 56) elements.push(...iconElements({ id: `${id}-block`, name: pickIcon(`${label || ''}${unit || ''}${note || ''}`), bounds: [x + width - pad - iconS, y + Math.round((h - iconS) / 2), iconS], color: r.onPrimary, disc: r.onPrimary === '#0B1120' ? 'rgba(11, 17, 32, 0.12)' : 'rgba(255, 255, 255, 0.14)' }));
   return { elements, height: h };
 }
 
@@ -46,9 +46,15 @@ export function comparePair({ id, x, y, width, height, before, after, note, them
     const top = y + Math.round((sideH - (28 + 8 + valueH)) / 2);
     elements.push(textElement({ id: `${id}-${k}-label`, text: s.label, bounds: [sx + pad, top, sideW - pad * 2, 28], style: theme.font(18, { fontWeight: 600, color: ink }) }));
     elements.push(textElement({ id: `${id}-${k}-value`, text: `${s.value}${s.unit ? ' ' + s.unit : ''}`, runs: valueRuns(s.value, s.unit, size, ink), bounds: [sx + pad, top + 36, sideW - pad * 2, valueH], style: theme.font(size, { fontWeight: 800, color: ink, lineHeight: 1.15 }) }));
+    const content = Math.max(textWidth(s.label || '', 18), textWidth(String(s.value), size) + (s.unit ? textWidth(' ' + s.unit, Math.max(15, Math.round(size * 0.38))) : 0));
+    const spare = sideW - pad - content;
+    const iconS = spare >= Math.max(180, sideW * 0.3) ? Math.round(Math.min(120, sideH - 40, spare - 28)) : 0;
+    if (iconS >= 56) {
+      elements.push(...iconElements({ id: `${id}-${k}`, name: pickIcon(`${s.label || ''}${s.unit || ''}${note || ''}`), bounds: [sx + sideW - pad - iconS, y + Math.round((sideH - iconS) / 2), iconS], color: ink }));
+    }
   };
   side('before', before, x, r.soft, r.secondaryInk);
-  side('after', after, x + sideW + arrow, solidAfter ? r.primary : r.band, solidAfter ? p.inverse : r.primary);
+  side('after', after, x + sideW + arrow, solidAfter ? r.primary : r.band, solidAfter ? r.onPrimary : r.primary);
   const ay = y + Math.round(sideH / 2);
   // A chevron between the sides reads as “becomes”; a line arrow this short renders as a blob.
   elements.push({ type: 'vector', id: `${id}-arrow`, bounds: [x + sideW + Math.round((arrow - 28) / 2), ay - 24, 28, 48], viewBox: [0, 0, 28, 48], path: 'M4,4 L24,24 L4,44', style: { fill: 'none', stroke: r.primary, strokeWidth: 5 } });

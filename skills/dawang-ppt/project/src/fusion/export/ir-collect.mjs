@@ -3,6 +3,7 @@
 import { materializeElements } from '../scene/model.mjs';
 import { resolveSlideStyle } from '../styles/registry.mjs';
 import { slideNotes } from '../authoring/drafted.mjs';
+import { sampleSvgPath } from './svg-path.mjs';
 
 function activeSlides(project) {
   const byId = new Map((project.slides || []).map((s) => [s.slideId, s]));
@@ -215,6 +216,11 @@ export async function collectProjectFromIr(project, { resolveSrc, measureImage }
               };
             })
           : undefined;
+        const resolvedFs = Number(st.fontSize || styleDef.typography?.sizes?.body || 24);
+        const resolvedLh = Number(st.lineHeight) || 1.3;
+        const plainStr = runs ? runs.map((r) => r.text).join('') : String(e.text ?? '');
+        const isAtomicLabel = /^(hdr-tag|eyebrow|no|num|.*-(tag|pill|badge|ey|num|val|value|pct|unit|kr|th)(-\d+)?)$/i.test(e.id || '') || plainStr.trim().length <= 12;
+        const isSingleLineBox = st.wrap === false || (!plainStr.includes('\n') && isAtomicLabel && h <= Math.ceil(resolvedFs * resolvedLh * 1.72));
         objects.push({
           id: e.id,
           type: 'text',
@@ -223,13 +229,15 @@ export async function collectProjectFromIr(project, { resolveSrc, measureImage }
           bounds: [x, y, w, h],
           style: {
             fontFamily: fam,
-            fontSize: st.fontSize || styleDef.typography?.sizes?.body || 24,
+            fontSize: resolvedFs,
             fontWeight: st.fontWeight ?? 400,
             fontStyle: st.fontStyle || 'normal',
+            lineHeight: resolvedLh,
             color: col.hex || '#111111',
             textAlign: st.textAlign || 'left',
             letterSpacing: st.letterSpacing || 0,
-            wrap: st.wrap !== false,
+            wrap: !isSingleLineBox,
+            singleLine: isSingleLineBox,
             textTransparency: Math.round((1 - (1 - col.transparency / 100) * opacity) * 100),
           },
         });
@@ -270,20 +278,31 @@ export async function collectProjectFromIr(project, { resolveSrc, measureImage }
       } else if (e.type === 'vector') {
         const fill = parseColorAndAlpha(st.fill);
         const stroke = parseColorAndAlpha(st.stroke);
+        const hasExplicitPoints = Array.isArray(e.points) && e.points.length > 0;
+        const sampled = !hasExplicitPoints && typeof e.path === 'string' && e.path.trim()
+          ? sampleSvgPath(e.path, e.viewBox || [0, 0, w, h], [x, y, w, h])
+          : null;
+        const points = hasExplicitPoints ? e.points : (sampled?.points || []);
+        const closed = hasExplicitPoints ? e.closed !== false : false;
+        const pathScale = sampled?.scale ?? 1;
+        const rawStrokeW = st.strokeWidth ?? (stroke.hex ? 2 : 0);
         objects.push({
           id: e.id,
           type: 'vector',
           ...(e.shape ? { shape: e.shape } : {}),
           bounds: [x, y, w, h],
-          points: e.points || [],
-          closed: e.closed !== false,
+          points,
+          closed,
           samplingTolerance: e.samplingTolerance,
           style: {
             fill: fill.hex,
             fillTransparency: fill.hex ? Math.round((1 - (1 - fill.transparency / 100) * opacity) * 100) : 100,
             stroke: stroke.hex,
-            strokeWidth: st.strokeWidth || 0,
+            strokeWidth: stroke.hex ? rawStrokeW * pathScale : 0,
             strokeTransparency: stroke.hex ? Math.round((1 - (1 - stroke.transparency / 100) * opacity) * 100) : 100,
+            ...(st.strokeDash ? { strokeDash: st.strokeDash } : {}),
+            ...(st.strokeLinecap ? { strokeLinecap: st.strokeLinecap } : {}),
+            ...(st.strokeLinejoin ? { strokeLinejoin: st.strokeLinejoin } : {}),
             rotate: st.rotate || 0,
           },
         });

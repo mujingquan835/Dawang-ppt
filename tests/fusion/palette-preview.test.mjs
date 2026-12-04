@@ -42,11 +42,11 @@ for(const viaLink of [false,true])test(`CLI writes the requested preview through
 });
 
 test('a report palette is referenced by id and previewed as a small report page with its colour roles', () => {
-  const data = validatePaletteOptions({ options: [{ report: 'blue-gold', reason: '稳重正式' }, { report: '红金' }] });
+  const data = validatePaletteOptions({ options: [{ report: 'blue-gold', reason: '稳重正式' }, { report: '碳素蓝' }] });
   assert.equal(data.options[0].id, 'blue-gold');
   assert.equal(data.options[0].palette.primary, '#23338B');
-  assert.equal(data.options[1].name, '红金');
-  assert.match(data.options[1].source, /九组汇报配色/);
+  assert.equal(data.options[1].name, '碳素商务蓝');
+  assert.match(data.options[1].source, /三套精修企业配色/);
   const html = renderPalettePreview({ options: [{ report: 'blue-gold' }] });
   assert.match(html, /class="answer"/);
   assert.match(html, /class="pair"/);
@@ -55,8 +55,8 @@ test('a report palette is referenced by id and previewed as a small report page 
 });
 
 test('report palettes that clash with the original palette rules carry their limits into the preview', () => {
-  const html = renderPalettePreview({ options: [{ report: 'red-gold' }, { report: 'primary-colors' }, { report: 'blue-gold' }] });
-  assert.match(html, /限制：不用于大促/);
-  assert.match(html, /限制：不用于正式汇报/);
-  assert.equal((html.match(/class="limits"/g) || []).length, 2);
+  const html = renderPalettePreview({ options: [{ report: 'minimal-white' }, { report: 'carbon-blue' }, { report: 'blue-gold' }] });
+  assert.match(html, /限制：/);
+  assert.match(html, /极简素白/);
+  assert.equal((html.match(/class="limits"/g) || []).length, 1);
 });

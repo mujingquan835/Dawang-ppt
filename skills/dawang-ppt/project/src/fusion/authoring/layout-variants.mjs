@@ -1,8 +1,17 @@
 // Multi-layout variant generator for Dawang-PPT one-click "换版式" (Layout Switcher).
-// Generates 4-5 distinct, zero-overflow, 100% PPTX-native layout variants per slide
+// Generates 4-6 distinct, zero-overflow, 100% PPTX-native layout variants per slide
 // directly from the semantic outline page, reusing the Modern Web UI Component Library (ui-kit.mjs).
-import path from 'node:path';
 import { imageSize } from './layout-kit.mjs';
+
+function resolveLocalPhotoSrc(baseDir, src) {
+  const s = String(src || '');
+  if (!s || !baseDir || /^(data:|blob:|https?:|portable-asset:|\/|[A-Za-z]:[\\/])/i.test(s)) return s;
+  const nodePath = typeof process !== 'undefined' && typeof process.getBuiltinModule === 'function'
+    ? process.getBuiltinModule('node:path')
+    : null;
+  if (nodePath) return nodePath.resolve(baseDir, s);
+  return `${String(baseDir).replace(/\/+$/, '')}/${s.replace(/^\.\//, '')}`;
+}
 import {
   uiTokens,
   mixHex,
@@ -80,7 +89,8 @@ function photoNodes(id, src, bounds, ph = {}, t = {}, radius = 16) {
   ];
   if (hasChrome) {
     els.push(shape(`${id}-chrome-ln`, [cardX + 1, by + 22, Math.max(1, cardW - 2), 1], { fill: cardStroke }));
-    ['#FDA4AF', '#FCD34D', '#86EFAC'].forEach((dotCol, di) => {
+    const winDot = t.dark ? '#475569' : '#CBD5E1';
+    [winDot, winDot, winDot].forEach((dotCol, di) => {
       els.push(shape(`${id}-dot-${di + 1}`, [cardX + 12 + di * 13, by + 8, 7, 7], { fill: dotCol, radius: 4 }, { shape: 'ellipse' }));
     });
   }
@@ -119,7 +129,7 @@ function resolvePhotos(page, baseDir) {
     .filter((ph) => ph && ph.src)
     .map((ph) => ({
       ...ph,
-      src: /^(data:|https?:|portable-asset:)/.test(ph.src) ? ph.src : path.resolve(baseDir, ph.src),
+      src: resolveLocalPhotoSrc(baseDir, ph.src),
     }));
 }
 
@@ -176,18 +186,37 @@ function drawModernTable({ id, x, y, width, height, table, palette }) {
 
 function drawPhotoStrip({ id, x, y, width, height, photos, palette }) {
   const t = uiTokens(palette);
-  const list = photos.slice(0, 3);
+  const list = asList(photos);
   if (!list.length) return [];
   const gap = 18;
-  const pw = Math.floor((width - gap * (list.length - 1)) / list.length);
   const els = [];
+  if (list.length <= 3) {
+    const pw = Math.floor((width - gap * (list.length - 1)) / list.length);
+    list.forEach((ph, i) => {
+      const px = x + i * (pw + gap);
+      const hasCap = Boolean(ph.caption);
+      const imgH = hasCap ? height - 30 : height;
+      els.push(...photoNodes(`${id}-img-${i}`, ph.src, [px, y, pw, Math.max(76, imgH)], ph, t, 14));
+      if (hasCap) {
+        els.push(txt(`${id}-cap-${i}`, ph.caption, [px + 4, y + imgH + 5, pw - 8, 24], { fontSize: 15, fontWeight: 400, color: t.muted, lineHeight: 1.25 }));
+      }
+    });
+    return els;
+  }
+  const cols = Math.ceil(list.length / 2);
+  const rowsCount = 2;
+  const pw = Math.floor((width - gap * (cols - 1)) / cols);
+  const rowH = Math.floor((height - gap) / rowsCount);
   list.forEach((ph, i) => {
-    const px = x + i * (pw + gap);
+    const r = Math.floor(i / cols);
+    const c = i % cols;
+    const px = x + c * (pw + gap);
+    const py = y + r * (rowH + gap);
     const hasCap = Boolean(ph.caption);
-    const imgH = hasCap ? height - 32 : height;
-    els.push(...photoNodes(`${id}-img-${i}`, ph.src, [px, y, pw, Math.max(80, imgH)], ph, t, 14));
+    const imgH = hasCap ? rowH - 26 : rowH;
+    els.push(...photoNodes(`${id}-img-${i}`, ph.src, [px, py, pw, Math.max(64, imgH)], ph, t, 14));
     if (hasCap) {
-      els.push(txt(`${id}-cap-${i}`, ph.caption, [px + 4, y + imgH + 6, pw - 8, 24], { fontSize: 16, fontWeight: 400, color: t.muted, lineHeight: 1.25 }));
+      els.push(txt(`${id}-cap-${i}`, ph.caption, [px + 4, py + imgH + 4, pw - 8, 20], { fontSize: 14, fontWeight: 400, color: t.muted, lineHeight: 1.2 }));
     }
   });
   return els;
@@ -216,18 +245,24 @@ function buildCoverVariants({ page, palette, baseDir, deckTitle }) {
     const leftW = hasPhoto ? 1040 : W;
     const topH = data.length ? 750 : 920;
 
-    // Big primary hero card
-    els.push(shape(`${id}-hero`, [L, 76, leftW, topH], { fill: t.primary, radius: 28 }));
+    const heroFill = t.lightHero ? '#F1F5F9' : (t.dark ? t.surface : t.primary);
+    const heroInk = (t.lightHero || t.dark) ? t.ink : t.onSolid;
+    const heroSub = (t.lightHero || t.dark) ? t.body : mixHex(t.onSolid, t.secondary, 0.22);
+    const heroEy = (t.lightHero || t.dark) ? t.primary : mixHex('#FFFFFF', t.secondary, 0.3);
+    const heroNt = (t.lightHero || t.dark) ? t.muted : mixHex(t.onSolid, t.secondary, 0.35);
+
+    // Big primary hero card (adapts to lightHero mist-white, dark surface, or deep solid primary)
+    els.push(shape(`${id}-hero`, [L, 76, leftW, topH], { fill: heroFill, ...(t.lightHero || t.dark ? { stroke: t.line, strokeWidth: 1.5 } : {}), radius: 28 }));
     els.push(shape(`${id}-acc`, [L + 56, 134, 88, 7], { fill: t.pop, radius: 4 }));
-    els.push(txt(`${id}-ey`, eyebrow, [L + 56, 160, leftW - 112, 34], { fontSize: 22, fontWeight: 700, color: mixHex('#FFFFFF', t.secondary, 0.3), lineHeight: 1.25 }));
+    els.push(txt(`${id}-ey`, eyebrow, [L + 56, 160, leftW - 112, 34], { fontSize: 22, fontWeight: 700, color: heroEy, lineHeight: 1.25 }));
     const titleSz = fitBodySize(name, leftW - 112, 260, 78, 46, 1.18);
-    els.push(txt(`${id}-nm`, name, [L + 56, 224, leftW - 112, 260], { fontFamily: name.length <= 16 ? FONT_DISPLAY : FONT_BODY, fontSize: titleSz, fontWeight: 900, color: t.onSolid, lineHeight: 1.18 }));
+    els.push(txt(`${id}-nm`, name, [L + 56, 224, leftW - 112, 260], { fontFamily: name.length <= 16 ? FONT_DISPLAY : FONT_BODY, fontSize: titleSz, fontWeight: 900, color: heroInk, lineHeight: 1.18 }));
     if (subtitle) {
       const subSz = fitBodySize(subtitle, leftW - 112, 130, 28, 20, 1.42);
-      els.push(txt(`${id}-sub`, subtitle, [L + 56, 510, leftW - 112, 130], { fontSize: subSz, fontWeight: 400, color: mixHex(t.onSolid, t.secondary, 0.22), lineHeight: 1.42 }));
+      els.push(txt(`${id}-sub`, subtitle, [L + 56, 510, leftW - 112, 130], { fontSize: subSz, fontWeight: 400, color: heroSub, lineHeight: 1.42 }));
     }
     if (note) {
-      els.push(txt(`${id}-nt`, note, [L + 56, 76 + topH - 64, leftW - 112, 34], { fontSize: 20, fontWeight: 400, color: mixHex(t.onSolid, t.secondary, 0.35), lineHeight: 1.3 }));
+      els.push(txt(`${id}-nt`, note, [L + 56, 76 + topH - 64, leftW - 112, 34], { fontSize: 20, fontWeight: 400, color: heroNt, lineHeight: 1.3 }));
     }
 
     if (hasPhoto) {
@@ -324,7 +359,7 @@ function buildCoverVariants({ page, palette, baseDir, deckTitle }) {
 // =========================================================================
 // Content Slide Layout Variants
 // =========================================================================
-function buildContentVariants({ page, palette, baseDir, pageNo, total, footer, sections }) {
+function buildContentVariants({ page, palette, baseDir, pageNo, total, footer, sections, sectionIndex = null }) {
   const t = uiTokens(palette);
   const title = titleTextOf(page);
   const eyebrow = page.eyebrow || `0${pageNo} 核心内容`;
@@ -345,7 +380,7 @@ function buildContentVariants({ page, palette, baseDir, pageNo, total, footer, s
     const titleBoxH = multiLine ? 74 : 56;
     const bodyTop = multiLine ? 166 : 148;
     if (mode === 'segmented') {
-      const activeIdx = Math.min(Math.max(0, sections.length - 1), Math.max(0, pageNo - 2));
+      const activeIdx = sectionIndex != null ? Math.min(Math.max(0, sections.length - 1), Number(sectionIndex)) : Math.min(Math.max(0, sections.length - 1), Math.max(0, pageNo - 2));
       const seg = uiSegmentedHeader({ id: `${id}-seg`, x: L, y: 24, width: W, sections, activeIndex: activeIdx, palette });
       els.push(...seg.elements);
       const tSz = multiLine ? fitBodySize(title, W, titleBoxH, 32, 24, 1.22) : fitBodySize(title, W, 56, 38, 28, 1.2);
@@ -382,7 +417,7 @@ function buildContentVariants({ page, palette, baseDir, pageNo, total, footer, s
     const hasLower = Boolean(items.length || compare || periods.length || flows.length || table || photos.length);
 
     if (data.length) {
-      const kpiH = hasLower ? Math.min(220, Math.round(remH() * 0.34)) : Math.min(340, remH());
+      const kpiH = hasLower ? Math.min(240, Math.round(remH() * 0.36)) : Math.min(520, remH());
       const kpi = uiDeltaKpiCards({ id: `${id}-kpi`, x: L, y: cy, width: W, height: kpiH, items: data, palette });
       els.push(...kpi.elements);
       cy += kpi.height + 22;
@@ -475,7 +510,7 @@ function buildContentVariants({ page, palette, baseDir, pageNo, total, footer, s
       const heroNote = verdict?.text || intro?.text || items[0]?.detail || '';
       if (heroNote) {
         const ny = bodyY + bodyH - 220;
-        els.push(shape(`${id}-hdiv`, [L + 34, ny - 18, leftW - 68, 2], { fill: mixHex(t.primary, '#FFFFFF', 0.22) }));
+        els.push(shape(`${id}-hdiv`, [L + 34, ny - 18, leftW - 68, 2], { fill: mixHex(t.primary, t.onSolid, 0.22) }));
         els.push(txt(`${id}-hnt`, heroNote, [L + 34, ny, leftW - 68, 184], { fontSize: fitBodySize(heroNote, leftW - 68, 184, 24, 17, 1.45), fontWeight: 400, color: t.onSolid, lineHeight: 1.45 }));
       }
     }
@@ -611,7 +646,7 @@ function buildContentVariants({ page, palette, baseDir, pageNo, total, footer, s
         const y0 = ry + idx * (rh + gap);
         els.push(shape(`${id}-row-${idx}`, [rightX, y0, rightW, rh], { fill: t.surface, stroke: t.line, strokeWidth: 1.5, radius: 14 }));
         els.push(shape(`${id}-rnum-${idx}`, [rightX + 20, y0 + Math.round((rh - 46) / 2), 46, 46], { fill: idx === 0 ? t.pop : t.pale, radius: 12 }));
-        els.push(txt(`${id}-rnx-${idx}`, String(idx + 1).padStart(2, '0'), [rightX + 20, y0 + Math.round((rh - 26) / 2), 46, 26], { fontSize: 18, fontWeight: 900, color: idx === 0 ? '#FFFFFF' : t.primary, textAlign: 'center', lineHeight: 1.2 }));
+        els.push(txt(`${id}-rnx-${idx}`, String(idx + 1).padStart(2, '0'), [rightX + 20, y0 + Math.round((rh - 26) / 2), 46, 26], { fontSize: 18, fontWeight: 900, color: idx === 0 ? t.onPop : t.primary, textAlign: 'center', lineHeight: 1.2 }));
         els.push(txt(`${id}-rti-${idx}`, it.title || '', [rightX + 86, y0 + 14, rightW - 110, 28], { fontSize: 20, fontWeight: 700, color: t.ink, lineHeight: 1.25 }));
         const dH = Math.max(30, rh - 50);
         els.push(txt(`${id}-rde-${idx}`, it.detail || '', [rightX + 86, y0 + 44, rightW - 110, dH], { fontSize: fitBodySize(it.detail || '', rightW - 110, dH, 18, 15, 1.35), fontWeight: 400, color: t.body, lineHeight: 1.35 }));
@@ -638,16 +673,20 @@ function buildContentVariants({ page, palette, baseDir, pageNo, total, footer, s
 
     if (data.length) {
       const hasMore = Boolean(items.length || compare || periods.length || flows.length || table || photos.length);
-      const pH = hasMore ? Math.min(280, Math.round(remH() * 0.42)) : Math.min(440, remH());
+      const pH = hasMore ? Math.min(280, Math.round(remH() * 0.42)) : Math.min(540, remH());
       const pg = uiTargetProgressCards({ id: `${id}-pg`, x: L, y: cy, width: W, height: pH, items: data, palette });
       els.push(...pg.elements);
       cy += pg.height + 22;
     }
 
     if (items.length === 3 && !compare && !periods.length && !flows.length) {
-      const tri = uiDiagnosisTrio({ id: `${id}-tri`, x: L, y: cy, width: W, height: Math.min(360, remH()), items, palette });
+      const triH = photos.length ? Math.min(380, Math.round(remH() * 0.55)) : Math.min(520, remH());
+      const tri = uiDiagnosisTrio({ id: `${id}-tri`, x: L, y: cy, width: W, height: triH, items, palette });
       els.push(...tri.elements);
       cy += tri.height + 18;
+      if (photos.length && remH() >= 140) {
+        els.push(...drawPhotoStrip({ id: `${id}-ph`, x: L, y: cy, width: W, height: remH(), photos, palette }));
+      }
     } else if (periods.length) {
       const tl = uiVerticalTimeline({ id: `${id}-vtl`, x: L, y: cy, width: W, height: remH(), periods, palette });
       els.push(...tl.elements);
@@ -655,12 +694,13 @@ function buildContentVariants({ page, palette, baseDir, pageNo, total, footer, s
       const cmp = uiContrastCompare({ id: `${id}-cmp`, x: L, y: cy, width: W, height: remH(), compare, palette });
       els.push(...cmp.elements);
     } else if (flows.length) {
-      const fl = uiFlywheelFlow({ id: `${id}-fl`, x: L, y: cy, width: W, height: Math.min(380, remH()), flow: flows[0], palette });
+      const fl = uiFlywheelFlow({ id: `${id}-fl`, x: L, y: cy, width: W, height: Math.min(520, remH()), flow: flows[0], palette });
       els.push(...fl.elements);
     } else if (table) {
       els.push(...drawModernTable({ id: `${id}-tbl`, x: L, y: cy, width: W, height: remH(), table, palette }));
     } else if (items.length) {
-      const cards = uiBentoSpotlightCards({ id: `${id}-it`, x: L, y: cy, width: W, height: Math.min(340, remH()), items, palette, focusIndex: 0 });
+      const cardLim = photos.length ? Math.min(360, Math.round(remH() * 0.55)) : Math.min(520, remH());
+      const cards = uiBentoSpotlightCards({ id: `${id}-it`, x: L, y: cy, width: W, height: cardLim, items, palette, focusIndex: 0 });
       els.push(...cards.elements);
       cy += cards.height + 18;
       if (photos.length && remH() >= 140) {
@@ -745,14 +785,19 @@ function buildSectionVariants({ page, palette, baseDir, sectionNo, pageNo, total
     const hasRight = items.length > 0 || photos.length > 0;
     const cardW = hasRight ? 880 : W;
     const cardH = data.length ? 710 : 856;
-    els.push(shape(`${id}-hero`, [L, 76, cardW, cardH], { fill: t.primary, radius: 28 }));
-    els.push(txt(`${id}-wm`, secNum, [L + cardW - 280, 96, 230, 170], { fontSize: 150, fontWeight: 900, color: mixHex(t.primary, '#FFFFFF', 0.14), textAlign: 'right', lineHeight: 1.0 }));
-    els.push(txt(`${id}-ey`, eyebrow, [L + 52, 132, cardW - 300, 32], { fontSize: 20, fontWeight: 700, color: mixHex('#FFFFFF', t.secondary, 0.3), lineHeight: 1.25 }));
+    const heroFill = t.lightHero ? '#F1F5F9' : (t.dark ? t.surface : t.primary);
+    const heroInk = (t.lightHero || t.dark) ? t.ink : t.onSolid;
+    const heroSub = (t.lightHero || t.dark) ? t.body : mixHex(t.onSolid, t.secondary, 0.25);
+    const heroEy = (t.lightHero || t.dark) ? t.primary : mixHex('#FFFFFF', t.secondary, 0.3);
+    const heroWm = t.lightHero ? '#DDE4EE' : mixHex(heroFill, '#FFFFFF', 0.14);
+    els.push(shape(`${id}-hero`, [L, 76, cardW, cardH], { fill: heroFill, ...(t.lightHero || t.dark ? { stroke: t.line, strokeWidth: 1.5 } : {}), radius: 28 }));
+    els.push(txt(`${id}-wm`, secNum, [L + cardW - 280, 96, 230, 170], { fontSize: 150, fontWeight: 900, color: heroWm, textAlign: 'right', lineHeight: 1.0 }));
+    els.push(txt(`${id}-ey`, eyebrow, [L + 52, 132, cardW - 300, 32], { fontSize: 20, fontWeight: 700, color: heroEy, lineHeight: 1.25 }));
     const tSz = fitBodySize(secTitle, cardW - 104, 240, 68, 42, 1.18);
-    els.push(txt(`${id}-title`, secTitle, [L + 52, 210, cardW - 104, 240], { fontFamily: secTitle.length <= 14 ? FONT_DISPLAY : FONT_BODY, fontSize: tSz, fontWeight: 900, color: t.onSolid, lineHeight: 1.18 }));
+    els.push(txt(`${id}-title`, secTitle, [L + 52, 210, cardW - 104, 240], { fontFamily: secTitle.length <= 14 ? FONT_DISPLAY : FONT_BODY, fontSize: tSz, fontWeight: 900, color: heroInk, lineHeight: 1.18 }));
     els.push(shape(`${id}-acc`, [L + 52, 474, 96, 6], { fill: t.pop, radius: 3 }));
     if (secLead) {
-      els.push(txt(`${id}-lead`, secLead, [L + 52, 506, cardW - 104, 150], { fontSize: fitBodySize(secLead, cardW - 104, 150, 26, 18, 1.42), fontWeight: 400, color: mixHex(t.onSolid, t.secondary, 0.25), lineHeight: 1.42 }));
+      els.push(txt(`${id}-lead`, secLead, [L + 52, 506, cardW - 104, 150], { fontSize: fitBodySize(secLead, cardW - 104, 150, 26, 18, 1.42), fontWeight: 400, color: heroSub, lineHeight: 1.42 }));
     }
     if (items.length) {
       const rx = L + cardW + 24, rw = W - cardW - 24;
@@ -762,7 +807,7 @@ function buildSectionVariants({ page, palette, baseDir, sectionNo, pageNo, total
         const iy = 76 + idx * (ch + gap);
         els.push(shape(`${id}-ic-${idx}`, [rx, iy, rw, ch], { fill: t.surface, stroke: t.line, strokeWidth: 1.5, radius: 16 }));
         els.push(shape(`${id}-in-${idx}`, [rx + 22, iy + Math.round((ch - 36) / 2), 36, 36], { fill: idx === 0 ? t.pop : t.pale, radius: 18 }, { shape: 'ellipse' }));
-        els.push(txt(`${id}-inx-${idx}`, String(idx + 1).padStart(2, '0'), [rx + 22, iy + Math.round((ch - 36) / 2) + 6, 36, 22], { fontSize: 15, fontWeight: 900, color: idx === 0 ? '#FFFFFF' : t.primary, textAlign: 'center', lineHeight: 1.2 }));
+        els.push(txt(`${id}-inx-${idx}`, String(idx + 1).padStart(2, '0'), [rx + 22, iy + Math.round((ch - 36) / 2) + 6, 36, 22], { fontSize: 15, fontWeight: 900, color: idx === 0 ? t.onPop : t.primary, textAlign: 'center', lineHeight: 1.2 }));
         els.push(txt(`${id}-it-${idx}`, it.title || '', [rx + 74, iy + 14, rw - 96, 28], { fontSize: 20, fontWeight: 700, color: t.ink, lineHeight: 1.25 }));
         if (it.detail && ch >= 80) els.push(txt(`${id}-id-${idx}`, it.detail, [rx + 74, iy + 46, rw - 96, ch - 56], { fontSize: fitBodySize(it.detail, rw - 96, ch - 56, 16, 13, 1.32), fontWeight: 400, color: t.body, lineHeight: 1.32 }));
       });
@@ -886,16 +931,21 @@ function buildClosingVariants({ page, palette, baseDir, deckTitle, pageNo, total
     const hasSide = items.length > 0 || photos.length > 0;
     const leftW = hasSide ? 820 : W;
     const heroH = data.length ? 710 : 856;
-    els.push(shape(`${id}-hero`, [L, 76, leftW, heroH], { fill: t.primary, radius: 28 }));
+    const heroFill = t.lightHero ? '#F1F5F9' : (t.dark ? t.surface : t.primary);
+    const heroInk = (t.lightHero || t.dark) ? t.ink : t.onSolid;
+    const heroSub = (t.lightHero || t.dark) ? t.body : mixHex(t.onSolid, t.secondary, 0.25);
+    const heroEy = (t.lightHero || t.dark) ? t.primary : mixHex('#FFFFFF', t.secondary, 0.3);
+    const heroNt = (t.lightHero || t.dark) ? t.muted : mixHex(t.onSolid, t.secondary, 0.35);
+    els.push(shape(`${id}-hero`, [L, 76, leftW, heroH], { fill: heroFill, ...(t.lightHero || t.dark ? { stroke: t.line, strokeWidth: 1.5 } : {}), radius: 28 }));
     els.push(shape(`${id}-acc`, [L + 52, 130, 88, 6], { fill: t.pop, radius: 3 }));
-    els.push(txt(`${id}-ey`, eyebrow, [L + 52, 156, leftW - 104, 32], { fontSize: 20, fontWeight: 700, color: mixHex('#FFFFFF', t.secondary, 0.3), lineHeight: 1.25 }));
+    els.push(txt(`${id}-ey`, eyebrow, [L + 52, 156, leftW - 104, 32], { fontSize: 20, fontWeight: 700, color: heroEy, lineHeight: 1.25 }));
     const tSz = fitBodySize(clTitle, leftW - 104, 240, 62, 38, 1.18);
-    els.push(txt(`${id}-title`, clTitle, [L + 52, 214, leftW - 104, 240], { fontFamily: clTitle.length <= 14 ? FONT_DISPLAY : FONT_BODY, fontSize: tSz, fontWeight: 900, color: t.onSolid, lineHeight: 1.18 }));
+    els.push(txt(`${id}-title`, clTitle, [L + 52, 214, leftW - 104, 240], { fontFamily: clTitle.length <= 14 ? FONT_DISPLAY : FONT_BODY, fontSize: tSz, fontWeight: 900, color: heroInk, lineHeight: 1.18 }));
     if (clSub) {
-      els.push(txt(`${id}-sub`, clSub, [L + 52, 480, leftW - 104, 150], { fontSize: fitBodySize(clSub, leftW - 104, 150, 25, 18, 1.42), fontWeight: 400, color: mixHex(t.onSolid, t.secondary, 0.25), lineHeight: 1.42 }));
+      els.push(txt(`${id}-sub`, clSub, [L + 52, 480, leftW - 104, 150], { fontSize: fitBodySize(clSub, leftW - 104, 150, 25, 18, 1.42), fontWeight: 400, color: heroSub, lineHeight: 1.42 }));
     }
     if (note) {
-      els.push(txt(`${id}-nt`, note, [L + 52, 76 + heroH - 64, leftW - 104, 32], { fontSize: 19, fontWeight: 400, color: mixHex(t.onSolid, t.secondary, 0.35), lineHeight: 1.3 }));
+      els.push(txt(`${id}-nt`, note, [L + 52, 76 + heroH - 64, leftW - 104, 32], { fontSize: 19, fontWeight: 400, color: heroNt, lineHeight: 1.3 }));
     }
     if (items.length) {
       const rx = L + leftW + 24, rw = W - leftW - 24;
@@ -969,21 +1019,24 @@ function buildClosingVariants({ page, palette, baseDir, deckTitle, pageNo, total
  * Attach one-click switchable layout variants to every slide in a composed deck.
  * Variant 0 is always the original composed slide ("精修主版"), followed by 3-4 modern Web UI variants.
  */
-export function attachLayoutVariants({ deck, outline, palette, footer = '', baseDir = process.cwd() }) {
+export function attachLayoutVariants({ deck, outline, palette, footer = '', baseDir = '', deckContext = null }) {
+  const effectiveBaseDir = baseDir || (typeof process !== 'undefined' && typeof process.cwd === 'function' ? process.cwd() : '');
   if (!Array.isArray(deck?.slides) || !Array.isArray(outline?.pages)) return;
-  const total = outline.pages.length;
+  const total = deckContext?.total || outline.pages.length;
   // Derive concise chapter tabs for segmented header
   const explicitSections = outline.pages.filter((p) => p.role === 'section');
-  const sections = (explicitSections.length >= 2
-    ? explicitSections
-    : outline.pages.filter((p) => !['cover', 'section', 'closing'].includes(p.role))
-  )
-    .slice(0, 5)
-    .map((p, idx) => {
-      const raw = String(p.part || p.eyebrow || p.name || titleTextOf(p)).replace(/^\d+\s*/, '').trim();
-      const short = raw.length > 8 ? raw.slice(0, 8) : raw;
-      return `0${idx + 1} ${short || `章节${idx + 1}`}`;
-    });
+  const sections = Array.isArray(deckContext?.sections) && deckContext.sections.length >= 2
+    ? deckContext.sections.map((s) => String(s).slice(0, 12))
+    : (explicitSections.length >= 2
+        ? explicitSections
+        : outline.pages.filter((p) => !['cover', 'section', 'closing'].includes(p.role))
+      )
+        .slice(0, 5)
+        .map((p, idx) => {
+          const raw = String(p.part || p.eyebrow || p.name || titleTextOf(p)).replace(/^\d+\s*/, '').trim();
+          const short = raw.length > 8 ? raw.slice(0, 8) : raw;
+          return `0${idx + 1} ${short || `章节${idx + 1}`}`;
+        });
 
   let sectionIdx = 0;
   for (let i = 0; i < deck.slides.length; i++) {
@@ -991,13 +1044,11 @@ export function attachLayoutVariants({ deck, outline, palette, footer = '', base
     const page = outline.pages.find((p, idx) => (p.id || `p${idx + 1}`) === slide.slideId) || outline.pages[i];
     if (!page) continue;
     if (page.role === 'section') sectionIdx++;
+    const effPageNo = deckContext?.pageNo || (i + 1);
+    const effSecIdx = deckContext?.sectionNo || sectionIdx;
+    const effContentSecIdx = deckContext?.sectionIndex != null ? deckContext.sectionIndex : (explicitSections.length >= 2 ? Math.max(0, sectionIdx - 1) : null);
 
-    // Preserve engine-composed zero-loss content variants generated by composeReportDeck;
-    // attach cover / section / closing variants (or fallback for legacy/non-engine slides).
     const specialRole = ['cover', 'section', 'closing'].includes(page.role);
-    if (!specialRole && Array.isArray(slide.layoutVariants) && slide.layoutVariants.length >= 2) {
-      continue;
-    }
 
     // Content-completeness guard: NEVER attach a variant that drops any real data, items, compare rows, periods, flows, table rows, statements, or photos!
     const hasCompleteContent = (els) => {
@@ -1092,9 +1143,26 @@ export function attachLayoutVariants({ deck, outline, palette, footer = '', base
       if (page.dualTrack) {
         for (const tr of asList(page.dualTrack.tracks)) if (!needText(tr.name)) return false;
       }
-      if (asList(page.photos).length > 0 && imgCount === 0) return false;
+      if (asList(page.photos).length > 0 && imgCount < asList(page.photos).length) return false;
       return true;
     };
+
+    if (!specialRole && Array.isArray(slide.layoutVariants) && slide.layoutVariants.length >= 2) {
+      // Supplement engine-composed variants with macro-skeleton contrast variants (Split Deep Sidebar / Asymmetric Bento)
+      // when 100% content-complete so slides are not all locked into top-bar headers!
+      const cleanMacro = (els) => els.filter((e) => e && Array.isArray(e.bounds) && e.bounds.length === 4 && e.bounds.every(Number.isFinite) && e.bounds[2] > 0 && e.bounds[3] > 0);
+      const macroExtra = buildContentVariants({ page, palette, baseDir: effectiveBaseDir, pageNo: effPageNo, total, footer, sections, sectionIndex: effContentSecIdx })
+        .filter((v) => v.id === 'split-focus' || v.id === 'bento-grid')
+        .map((v) => ({ ...v, elements: cleanMacro(v.elements) }))
+        .filter((v) => hasCompleteContent(v.elements));
+      for (const mv of macroExtra) {
+        if (slide.layoutVariants.length >= 6) break;
+        if (!slide.layoutVariants.some((x) => x.id === mv.id)) {
+          slide.layoutVariants.push(mv);
+        }
+      }
+      continue;
+    }
 
     const classicNameMap = { cover: '精修封面', section: '精修章节', closing: '精修收尾' };
     const classicVariant = {
@@ -1106,12 +1174,12 @@ export function attachLayoutVariants({ deck, outline, palette, footer = '', base
     };
 
     const extra = page.role === 'cover'
-      ? buildCoverVariants({ page, palette, baseDir, deckTitle: outline.title })
+      ? buildCoverVariants({ page, palette, baseDir: effectiveBaseDir, deckTitle: outline.title })
       : page.role === 'section'
-        ? buildSectionVariants({ page, palette, baseDir, sectionNo: sectionIdx, pageNo: i + 1, total, footer })
+        ? buildSectionVariants({ page, palette, baseDir: effectiveBaseDir, sectionNo: effSecIdx, pageNo: effPageNo, total, footer })
         : page.role === 'closing'
-          ? buildClosingVariants({ page, palette, baseDir, deckTitle: outline.title, pageNo: i + 1, total, footer })
-          : buildContentVariants({ page, palette, baseDir, pageNo: i + 1, total, footer, sections });
+          ? buildClosingVariants({ page, palette, baseDir: effectiveBaseDir, deckTitle: outline.title, pageNo: effPageNo, total, footer })
+          : buildContentVariants({ page, palette, baseDir: effectiveBaseDir, pageNo: effPageNo, total, footer, sections, sectionIndex: effContentSecIdx });
 
     // Sanitize all element bounds & strictly enforce ZERO content loss across every variant
     const clean = (els) => els.filter((e) => e && Array.isArray(e.bounds) && e.bounds.length === 4 && e.bounds.every(Number.isFinite) && e.bounds[2] > 0 && e.bounds[3] > 0);

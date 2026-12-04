@@ -13,6 +13,30 @@ function pickFont(stack, text, weight) {
     : fonts[0];
   return aliases[chosen] || chosen;
 }
+function isBoldForPptx(fontFamily, fontWeight) {
+  const fam = String(fontFamily || "");
+  if (/Archivo/.test(fam) && Number(fontWeight) >= 750) return false;
+  if (/YouShe|优设/i.test(fam)) return true;
+  return Number(fontWeight) >= 600 || fontWeight === "bold";
+}
+const VALID_ARROW_TYPES = new Set(["triangle", "stealth", "diamond", "oval", "arrow"]);
+function normalizeArrowType(v) {
+  if (!v || v === "false" || v === "none") return undefined;
+  if (v === true || v === "true") return "triangle";
+  const s = String(v).trim().toLowerCase();
+  return VALID_ARROW_TYPES.has(s) ? s : "triangle";
+}
+function normalizeHexColor(v, fallback = "111111") {
+  if (!v) return fallback;
+  const raw = String(v).trim().replace(/^#/, "");
+  if (/^[0-9a-fA-F]{6}$/.test(raw)) return raw.toUpperCase();
+  if (/^[0-9a-fA-F]{3}$/.test(raw)) return raw.split("").map((c) => c + c).join("").toUpperCase();
+  if (/^[0-9a-fA-F]{8}$/.test(raw)) return raw.slice(0, 6).toUpperCase();
+  return fallback;
+}
+function sanitizeXmlText(v) {
+  return String(v ?? "").replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "");
+}
 function composeEditablePptx(PptxGenJS, collection, { title = "Dawang-PPT" } = {}) {
   const issues = collection.slides.flatMap((s) => s.issues || []);
   const unsupported=[];
@@ -24,16 +48,16 @@ function composeEditablePptx(PptxGenJS, collection, { title = "Dawang-PPT" } = {
   const pptx = new PptxGenJS();
   pptx.defineLayout({ name: "DAWANG", width: 13.3333333333, height: 7.5 });
   pptx.layout = "DAWANG";
-  pptx.title = title;
-  pptx.subject = `ProjectV2 revision ${collection.revision}`;
+  pptx.title = sanitizeXmlText(title);
+  pptx.subject = sanitizeXmlText(`ProjectV2 revision ${collection.revision}`);
   pptx.author = "Dawang-PPT";
   pptx.lang = "zh-CN";
-  const color = (v, fallback) => v?.replace("#", "") || fallback;
+  const color = (v, fallback) => normalizeHexColor(v, fallback);
   const report = { revision: collection.revision, texts: 0, images: 0, shapes: 0, lines: 0, decorations: [], issues: [], fonts:collection.fonts||[], unsupported:[], rasterized:collection.slides.flatMap(slide=>slide.objects.filter(o=>o.type==='decoration').map(o=>({id:o.id,classification:o.classification,scope:'compatibility-preview',includesText:false}))) };
   for (const s of collection.slides) {
     const slide = pptx.addSlide();
     // Speaker notes carry what to check before presenting (model-drafted content); the page itself never shows it.
-    if (s.notes) slide.addNotes(s.notes);
+    if (s.notes) slide.addNotes(sanitizeXmlText(s.notes));
     for (const o of s.objects) {
       const [x, y, w, h] = o.bounds.map((v) => v / 144);
       if (w <= 0 || h <= 0) continue;
@@ -45,8 +69,44 @@ function composeEditablePptx(PptxGenJS, collection, { title = "Dawang-PPT" } = {
         slide.addImage({ ...box, data: "data:image/svg+xml;base64," + encoded, rotate: o.rotate || 0, objectName: o.id });
         report.decorations.push({ id: o.id, representation: "svg", classification: o.classification, compatibilityPreview: true });
       } else if (o.type === "text") {
-        const runs=o.runs?.map(run=>({text:run.text,options:{fontFace:pickFont(run.style.fontFamily||st.fontFamily,run.text,run.style.fontWeight),fontSize:(run.style.fontSize||st.fontSize||34)/2,bold:Number(run.style.fontWeight)>=600||run.style.fontWeight==='bold',italic:run.style.fontStyle==='italic',underline:run.style.textDecoration?.includes('underline')||false,strike:run.style.textDecoration?.includes('line-through')||false,color:color(run.style.color||st.color,'111111'),charSpacing:(run.style.letterSpacing||0)/2}}));
-        slide.addText(runs||o.text, { ...box, margin: 0, wrap: st.wrap !== false, breakLine: false, fontFace: pickFont(st.fontFamily, o.text, st.fontWeight), fontSize: (st.fontSize || 34) / 2, bold: /Archivo/.test(st.fontFamily || "") && Number(st.fontWeight) >= 750 ? false : Number(st.fontWeight) >= 600, italic: st.fontStyle === "italic", color: color(st.color, "111111"), align: ["left", "right", "center", "justify"].includes(st.textAlign) ? st.textAlign : "left", valign: "top", paraSpaceAfter: 0, charSpacing: (st.letterSpacing || 0) / 2, transparency: st.textTransparency || 0, objectName: o.id });
+        const align = ["left", "right", "center", "justify"].includes(st.textAlign) ? st.textAlign : "left";
+        const isSingle = Boolean(st.singleLine || st.wrap === false);
+        // Multi-line boxes get a tiny right-side fallback font width cushion on Windows/WPS (Microsoft YaHei Bold is ~6% wider than Source Han Sans)
+        const extraPxW = !isSingle && align === "left" ? Math.min(12, Math.max(0, 1912 - (o.bounds[0] + o.bounds[2]))) : 0;
+        const textBox = { x, y, w: (o.bounds[2] + extraPxW) / 144, h };
+        const lhMult = st.lineHeight ? Math.max(0.95, Math.min(1.85, Number(st.lineHeight) * 0.92)) : undefined;
+        const runs = o.runs?.map((run) => ({
+          text: sanitizeXmlText(run.text),
+          options: {
+            fontFace: pickFont(run.style.fontFamily || st.fontFamily, run.text, run.style.fontWeight),
+            fontSize: (run.style.fontSize || st.fontSize || 34) / 2,
+            bold: isBoldForPptx(run.style.fontFamily || st.fontFamily, run.style.fontWeight ?? st.fontWeight),
+            italic: run.style.fontStyle === "italic",
+            underline: run.style.textDecoration?.includes("underline") || false,
+            strike: run.style.textDecoration?.includes("line-through") || false,
+            color: color(run.style.color || st.color, "111111"),
+            charSpacing: (run.style.letterSpacing || 0) / 2,
+          },
+        }));
+        slide.addText(runs || sanitizeXmlText(o.text), {
+          ...textBox,
+          margin: 0,
+          wrap: !isSingle,
+          ...(!isSingle ? { fit: "shrink" } : {}),
+          ...(lhMult && !isSingle ? { lineSpacingMultiple: Number(lhMult.toFixed(2)) } : {}),
+          breakLine: false,
+          fontFace: pickFont(st.fontFamily, o.text, st.fontWeight),
+          fontSize: (st.fontSize || 34) / 2,
+          bold: isBoldForPptx(st.fontFamily, st.fontWeight),
+          italic: st.fontStyle === "italic",
+          color: color(st.color, "111111"),
+          align,
+          valign: "top",
+          paraSpaceAfter: 0,
+          charSpacing: (st.letterSpacing || 0) / 2,
+          transparency: st.textTransparency || 0,
+          objectName: o.id,
+        });
         report.texts++;
       } else if (o.type === "image") {
         const opts = o.src.startsWith("data:") ? { data: o.src } : { path: o.src };
@@ -65,7 +125,9 @@ function composeEditablePptx(PptxGenJS, collection, { title = "Dawang-PPT" } = {
         if (o.type === "vector") report.decorations.push({ id: o.id, representation: "editable-freeform", samplingTolerance: o.samplingTolerance });
       } else if (o.type === "line") {
         const pts = o.points || [0, 0, o.bounds[2], o.bounds[3]];
-        slide.addShape(pptx.ShapeType.line, { objectName: o.id, x: x + Math.min(pts[0], pts[2]) / 144, y: y + Math.min(pts[1], pts[3]) / 144, w: Math.abs(pts[2] - pts[0]) / 144, h: Math.abs(pts[3] - pts[1]) / 144, flipH: pts[2] < pts[0], flipV: pts[3] < pts[1], line: { color: color(st.stroke, "111111"), transparency: st.strokeTransparency || 0, width: (st.strokeWidth || 3) / 2, ...(st.strokeDash === "dash" ? { dashType: "dash" } : {}), beginArrowType: o.startArrow, endArrowType: o.endArrow } });
+        const beginArrow = normalizeArrowType(o.startArrow);
+        const endArrow = normalizeArrowType(o.endArrow);
+        slide.addShape(pptx.ShapeType.line, { objectName: o.id, x: x + Math.min(pts[0], pts[2]) / 144, y: y + Math.min(pts[1], pts[3]) / 144, w: Math.abs(pts[2] - pts[0]) / 144, h: Math.abs(pts[3] - pts[1]) / 144, flipH: pts[2] < pts[0], flipV: pts[3] < pts[1], line: { color: color(st.stroke, "111111"), transparency: st.strokeTransparency || 0, width: (st.strokeWidth || 3) / 2, ...(st.strokeDash === "dash" ? { dashType: "dash" } : {}), ...(beginArrow ? { beginArrowType: beginArrow } : {}), ...(endArrow ? { endArrowType: endArrow } : {}) } });
         report.lines++;
       } else throw new Error("Unsupported core object " + o.type);
     }

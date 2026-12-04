@@ -72,6 +72,10 @@ def build_base_charset(extra_text: str = "") -> str:
         "赋能闭环链路抓手打法透传沉淀对齐拉通复用迭代灰度兜底复盘述职"
         "销冠带看房源客源经纪门店商圈端口线索转化成交履约核销客单留资私域公域"
         "￥€£°℃㎡‰万亿亿元套户单场次率占比同比环比增幅降幅均值中位"
+        "双击输入本页核心结论标题双击编辑正文内容，或使用顶部工具栏插入文本框、色块与图片。"
+        "新建空白页复制当前页跟随全稿字体分段样式组合数据结构手动裁切填满画框完整展示"
+        "阈值颗粒度耦合冗余瓶颈锚点拆解泳道漏斗看板坪效人效毛利净利营收回款逾期坏账"
+        "留存促活拉新裂变矩阵底座中台采购供应链敏捷考核审批培训商圈汇报总结表彰冲刺动员"
     )
     chars.update(modern_extra)
     chars.update(extra_text)
@@ -81,7 +85,7 @@ def build_base_charset(extra_text: str = "") -> str:
 def subset_to_woff2(src_path: str, out_path: Path, text: str, font_number: int = -1):
     options = Options()
     options.flavor = "woff2"
-    options.layout_features = ["kern", "liga", "ccmp", "locl", "palt", "tnum", "lnum"]
+    options.layout_features = ["kern", "liga"]
     options.name_IDs = [1, 2, 4, 6]
     options.drop_tables += ["DSIG"]
     options.desubroutinize = False

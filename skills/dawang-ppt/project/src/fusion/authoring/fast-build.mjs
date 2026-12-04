@@ -14,6 +14,107 @@ import { reportPalette } from './report-palettes.mjs';
 import { renderPreviewGrid } from './preview-grid.mjs';
 import { attachLayoutVariants } from './layout-variants.mjs';
 import { normalizeAndLintOutline } from './outline-normalizer.mjs';
+import { extractPortableProject } from '../portable/html.mjs';
+
+function mergeProjectSlidesPreservingEdits(baseProject, incomingProject, rawPages = [], onlySlides = null) {
+  const baseById = new Map((baseProject.slides || []).map((s) => [s.slideId, s]));
+  const incomingById = new Map((incomingProject.slides || []).map((s) => [s.slideId, s]));
+  const explicitOnly = Array.isArray(onlySlides) && onlySlides.length
+    ? new Set(onlySlides.map((s) => String(s).trim()).filter(Boolean))
+    : null;
+  const isPartialPatch = Boolean(explicitOnly) || rawPages.length > 0 && rawPages.length < baseProject.slides.length && rawPages.every((p) => Boolean(p.id));
+  const targetSet = explicitOnly || (isPartialPatch ? new Set(rawPages.map((p) => p.id)) : new Set(incomingProject.slides.map((s) => s.slideId)));
+
+  // Determine final slide ordering
+  const baseOrder = baseProject.editorState?.slideOrder?.length
+    ? [...new Set([...baseProject.editorState.slideOrder, ...baseById.keys()])]
+    : baseProject.slides.map((s) => s.slideId);
+  const deletedSet = new Set(baseProject.editorState?.deletedSlides || []);
+
+  let finalIds;
+  if (isPartialPatch) {
+    finalIds = baseOrder.filter((id) => !deletedSet.has(id) && (baseById.has(id) || incomingById.has(id)));
+    for (const p of rawPages) {
+      const pid = p.id;
+      if (!targetSet.has(pid) || deletedSet.has(pid) || finalIds.includes(pid)) continue;
+      const afterIdx = p.after ? finalIds.indexOf(p.after) : -1;
+      if (afterIdx >= 0) finalIds.splice(afterIdx + 1, 0, pid);
+      else finalIds.push(pid);
+    }
+  } else {
+    finalIds = incomingProject.slides.map((s) => s.slideId);
+  }
+
+  const mergedSlides = [];
+  const preservedIds = [];
+  const updatedIds = [];
+  for (const sid of finalIds) {
+    if (!targetSet.has(sid) && baseById.has(sid)) {
+      mergedSlides.push(structuredClone(baseById.get(sid)));
+      preservedIds.push(sid);
+    } else if (incomingById.has(sid)) {
+      mergedSlides.push(structuredClone(incomingById.get(sid)));
+      updatedIds.push(sid);
+    } else if (baseById.has(sid)) {
+      mergedSlides.push(structuredClone(baseById.get(sid)));
+      preservedIds.push(sid);
+    }
+  }
+
+  // Re-sync page counter footers ("01 / N") across all slides after insert/merge
+  const totalStr = String(mergedSlides.length).padStart(2, '0');
+  mergedSlides.forEach((sl, idx) => {
+    const curStr = String(idx + 1).padStart(2, '0');
+    const syncFooterEls = (els) => {
+      for (const el of els || []) {
+        if ((el.id === 'no' || el.id === 'num') && typeof el.text === 'string') {
+          el.text = `${curStr} / ${totalStr}`;
+        } else if (/^v-.*-ft-r$|^v-split-spg$/.test(el.id || '') && typeof el.text === 'string') {
+          el.text = `${idx + 1} / ${mergedSlides.length}`;
+        }
+      }
+    };
+    syncFooterEls(sl.elements);
+    for (const v of sl.layoutVariants || []) syncFooterEls(v.elements);
+  });
+
+  // Merge media entries & contentPlan nodes/slides cleanly
+  const mediaById = new Map((baseProject.media?.entries || []).map((m) => [m.mediaId, m]));
+  for (const m of incomingProject.media?.entries || []) {
+    mediaById.set(m.mediaId, m);
+  }
+  const mergedNodes = { ...(baseProject.contentPlan?.nodes || {}), ...(incomingProject.contentPlan?.nodes || {}) };
+  const basePlanById = new Map((baseProject.contentPlan?.slides || []).map((sp) => [sp.slideId, sp]));
+  const incPlanById = new Map((incomingProject.contentPlan?.slides || []).map((sp) => [sp.slideId, sp]));
+  const mergedPlanSlides = finalIds
+    .map((sid) => (!targetSet.has(sid) && basePlanById.has(sid) ? basePlanById.get(sid) : (incPlanById.get(sid) || basePlanById.get(sid))))
+    .filter(Boolean);
+
+  const out = {
+    ...incomingProject,
+    requirements: {
+      ...incomingProject.requirements,
+      projectId: baseProject.requirements?.projectId || incomingProject.requirements.projectId,
+      title: isPartialPatch ? (baseProject.requirements?.title || incomingProject.requirements.title) : incomingProject.requirements.title,
+    },
+    designChoice: baseProject.designChoice?.appearance
+      ? structuredClone(baseProject.designChoice)
+      : incomingProject.designChoice,
+    contentPlan: {
+      ...incomingProject.contentPlan,
+      nodes: mergedNodes,
+      slides: mergedPlanSlides,
+    },
+    media: { entries: [...mediaById.values()] },
+    slides: mergedSlides,
+    editorState: {
+      ...(baseProject.editorState || {}),
+      slideOrder: mergedSlides.map((s) => s.slideId),
+      deletedSlides: [],
+    },
+  };
+  return { project: out, preservedSlides: preservedIds, updatedSlides: updatedIds };
+}
 
 function slugifyProjectId(title) {
   const ascii = String(title || 'deck')
@@ -185,12 +286,24 @@ export async function fastBuildDeck({
   fontFamily = 'Source Han Sans SC',
   displayFamily = 'YouSheBiaoTiHei',
   workspaceDir,
+  mergeFromHtml = null,
+  onlySlides = null,
 } = {}) {
   const start = performance.now();
   const phases = {};
   const absInput = path.resolve(inputFile);
   const inputDir = path.dirname(absInput);
   const raw = JSON.parse(fs.readFileSync(absInput, 'utf8'));
+  let baseHtmlProject = null;
+  if (mergeFromHtml) {
+    const basePath = path.resolve(mergeFromHtml);
+    try {
+      baseHtmlProject = extractPortableProject(fs.readFileSync(basePath, 'utf8'));
+    } catch (error) {
+      throw new Error(`无法读取返工底稿 ${basePath}：${error.message}`, { cause: error });
+    }
+    if (!Array.isArray(raw.pages)) throw new Error('局部返工需要带 pages 的大纲');
+  }
   const explicitWsDir = workspaceDir ? path.resolve(workspaceDir) : null;
   const existingWsFile = explicitWsDir ? path.join(explicitWsDir, 'deck-project.json') : null;
   const prevWorkspaceProject = existingWsFile && fs.existsSync(existingWsFile)
@@ -200,6 +313,7 @@ export async function fastBuildDeck({
   let project;
   let composeInfo = null;
   let outlineLintInfo = null;
+  let mergeInfo = null;
 
   const composeStart = performance.now();
   if (Array.isArray(raw.pages)) {
@@ -217,12 +331,17 @@ export async function fastBuildDeck({
       overloadPages: lintReport.overloadPages,
       sparsePages: lintReport.sparsePages,
     };
+    const inheritedProjectId = lintedOutline.projectId
+      || baseHtmlProject?.requirements?.projectId
+      || prevWorkspaceProject?.requirements?.projectId;
+    const inheritedTitle = lintedOutline.title || baseHtmlProject?.requirements?.title;
     // Lightweight semantic outline -> deterministic whole-deck composer (pure Node)
     const outline = normalizeSemanticOutline({
       ...lintedOutline,
-      ...(lintedOutline.projectId ? {} : prevWorkspaceProject?.requirements?.projectId ? { projectId: prevWorkspaceProject.requirements.projectId } : {}),
+      ...(inheritedTitle ? { title: inheritedTitle } : {}),
+      ...(inheritedProjectId ? { projectId: inheritedProjectId } : {}),
     });
-    const paletteChoice = palette || raw.palette || 'blue-gold';
+    const paletteChoice = palette || raw.palette || baseHtmlProject?.designChoice?.appearance?.palette || 'blue-gold';
     const deck = buildLightweightScaffold(outline, paletteChoice);
     const measurer = createFastMeasurer();
     try {
@@ -256,6 +375,20 @@ export async function fastBuildDeck({
         footer: effectiveFooter,
         baseDir: inputDir,
       });
+      // Persist normalized semanticPage per slide so browser editor can perform instant cross-component morphing & structured item add/delete auto-reflow!
+      deck.slides.forEach((s, idx) => {
+        const pg = outline.pages.find((p, pi) => (p.id || `p${pi + 1}`) === s.slideId) || outline.pages[idx];
+        if (pg) {
+          const clonedPg = structuredClone(pg);
+          if (Array.isArray(clonedPg.photos)) {
+            clonedPg.photos = clonedPg.photos.map((ph) => ({
+              ...ph,
+              src: ph.src && !/^(data:|https?:|portable-asset:)/.test(ph.src) ? path.resolve(inputDir, ph.src) : ph.src,
+            }));
+          }
+          s.semanticPage = clonedPg;
+        }
+      });
       composeInfo = {
         scales: composed.scales,
         rearranged: composed.rearranged,
@@ -267,7 +400,16 @@ export async function fastBuildDeck({
       await measurer.close();
     }
     project = createAuthoredProject(deck);
-  } else if (raw.schemaVersion && Array.isArray(raw.slides)) {
+    if (baseHtmlProject) {
+      const merged = mergeProjectSlidesPreservingEdits(baseHtmlProject, project, raw.pages, onlySlides);
+      project = merged.project;
+      mergeInfo = {
+        mergedFrom: path.resolve(mergeFromHtml),
+        preservedSlides: merged.preservedSlides,
+        updatedSlides: merged.updatedSlides,
+      };
+    }
+  } else if ((raw.schemaVersion || (raw.version === 2 && raw.editorState)) && Array.isArray(raw.slides)) {
     // Existing ProjectV2 (deck-project.json)
     project = loadProject(absInput);
   } else {
@@ -344,6 +486,7 @@ export async function fastBuildDeck({
     ...(previewResult ? { preview: previewResult } : {}),
     ...(composeInfo ? { compose: composeInfo } : {}),
     ...(outlineLintInfo ? { outlineLint: outlineLintInfo } : {}),
+    ...(mergeInfo ? { merge: mergeInfo } : {}),
     phases,
     durationMs: Math.round(performance.now() - start),
   };

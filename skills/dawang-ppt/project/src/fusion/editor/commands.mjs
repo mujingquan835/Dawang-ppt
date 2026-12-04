@@ -7,6 +7,12 @@ import { resolveStyle, resolveSlideStyle } from "../styles/registry.mjs";
 import { syncCompositionTextState } from "../scene/model.mjs";
 import { changeSlideAppearance } from "../styles/appearance.mjs";
 import { applyPaletteToProject } from "./palette-switch.mjs";
+import {
+  syncTextEditAcrossSlide,
+  syncImageEditAcrossSlide,
+  extractUserInsertedElements,
+  stripUserInsertedElements,
+} from "./semantic-sync.mjs";
 const boundsValid = (b) => Array.isArray(b) && b.length === 4 && b.every(Number.isFinite) && b[2] > 0 && b[3] > 0;
 function applyEditCommand(project, command) {
   const p = clone(project);
@@ -164,13 +170,32 @@ function applyEditCommand(project, command) {
       const variants = Array.isArray(s.layoutVariants) ? s.layoutVariants : [];
       const next = variants.find((v) => v.id === command.layoutId);
       if (!next || !Array.isArray(next.elements)) throw new Error("未找到目标版式：" + command.layoutId);
+      const userEls = extractUserInsertedElements(s.elements);
       // Save current edits back to current active variant so switching back preserves user tweaks
       const curId = s.activeLayoutId || variants[0]?.id;
       const curVariant = variants.find((v) => v.id === curId);
-      if (curVariant) curVariant.elements = clone(s.elements || []);
-      s.elements = clone(next.elements);
+      if (curVariant) curVariant.elements = clone(stripUserInsertedElements(s.elements));
+      s.elements = [...clone(stripUserInsertedElements(next.elements)), ...clone(userEls)];
       s.activeLayoutId = next.id;
+      if (s.semanticPage) {
+        if (next.id === "dark-spotlight") s.semanticPage.stage = "dark";
+        else if (curId === "dark-spotlight") delete s.semanticPage.stage;
+      }
       command.layoutName = next.name || next.id;
+    } else if (command.type === "replace-slide-composition") {
+      if (!Array.isArray(command.elements) || !command.elements.length) throw new Error("重排结果为空");
+      const userEls = extractUserInsertedElements(s.elements);
+      s.elements = [...clone(command.elements), ...clone(userEls)];
+      if (Array.isArray(command.layoutVariants) && command.layoutVariants.length) {
+        s.layoutVariants = clone(command.layoutVariants);
+      }
+      s.activeLayoutId = command.activeLayoutId || "classic";
+      if (command.semanticPage) {
+        s.semanticPage = clone(command.semanticPage);
+      }
+      if (command.headlineText && p.contentPlan?.nodes?.[`${s.slideId}:title`]) {
+        p.contentPlan.nodes[`${s.slideId}:title`].text = String(command.headlineText);
+      }
     } else if (command.type === "add-elements") {
       const incoming = Array.isArray(command.elements) ? command.elements : [];
       if (!incoming.length) throw new Error("No elements to add");
@@ -225,6 +250,7 @@ function applyEditCommand(project, command) {
       if (command.type === "text" || command.type === "text-runs") {
         if (e.type !== 'text') throw new Error('Text command requires a text element');
         if (command.type === 'text' && e.runs && command.resetRuns !== true) return {ok:false,conflicts:[{kind:'rich-text-reset-required',elementId:e.id}]};
+        const oldText = e.runs ? runsText(e.runs) : String(e.text ?? '');
         let text=String(command.text??'');
         if(command.type==='text-runs'){
           const issues=validateTextRuns(command.runs);
@@ -249,8 +275,10 @@ function applyEditCommand(project, command) {
           for (const key of e.dataPath.slice(0, -1)) node = node[key];
           node[e.dataPath.at(-1)] = text;
         } else target.text = text;
+        syncTextEditAcrossSlide(s, e.id, oldText, text);
       } else if (command.type === "image") {
         if (e.type !== 'image') throw new Error('Image command requires an image');
+        const oldSrc = e.src || e.mediaRef || '';
         if ('crop' in command) {
           if(command.crop===null)delete target.crop;
           else if(!validImageCrop(command.crop))throw new Error('Invalid image crop');
@@ -268,6 +296,13 @@ function applyEditCommand(project, command) {
         target.mediaRef = media.mediaId;
         if (command.fit) target.fit = command.fit;
         if (command.focal) target.focal = command.focal;
+        syncImageEditAcrossSlide(s, e.id, oldSrc, {
+          src: command.src,
+          mediaRef: media.mediaId,
+          ...('crop' in command ? { crop: command.crop } : {}),
+          ...(command.fit ? { fit: command.fit } : {}),
+          ...(command.focal ? { focal: command.focal } : {}),
+        });
       } else if (command.type === "geometry") {
         if (e.relationshipId) throw new Error("连接线位置由端点决定；请移动节点或整个关系组，避免连接脱离");
         if (!boundsValid(command.bounds)) throw new Error("Invalid element bounds");

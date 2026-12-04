@@ -29,16 +29,28 @@ test('the report example is valid, inside the canvas, lint-clean and passes the 
   assert.deepEqual(r.warnings.filter((w) => w.kind !== 'visual-layout-repeated'), []);
 });
 
-test('every report palette keeps one deep primary, a softer secondary and a pop colour on a white page', () => {
-  assert.equal(REPORT_PALETTES.length, 9);
+test('every report palette enforces subtle-minimal <=3 tone discipline across light and white-hero themes (no black theme)', () => {
+  assert.equal(REPORT_PALETTES.length, 3);
+  assert.deepEqual(
+    REPORT_PALETTES.map((x) => x.id),
+    ['blue-gold', 'carbon-blue', 'minimal-white'],
+  );
   const lum = (hex) => [0, 2, 4].map((i) => parseInt(hex.slice(1 + i, 3 + i), 16) / 255).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
   for (const { id, palette: p } of REPORT_PALETTES) {
-    assert.equal(p.bg, '#FFFFFF', id);
     assert.equal(p.accent, p.primary, id);
-    assert(lum(p.primary) < 0.5, `${id} primary is deep enough for white text`);
     assert(p.secondary && p.pop, id);
+    if (p.dark) {
+      assert.equal(p.bg, '#0B1120', id);
+      assert(p.onSolid, id);
+    } else {
+      assert.equal(p.bg, '#FFFFFF', id);
+      assert(lum(p.primary) < 0.5, `${id} primary is deep enough for crisp ink/badge contrast`);
+    }
   }
+  assert.equal(reportPalette('minimal-white').lightHero, true);
+  assert.equal(reportPalette('极简白').primary, '#1E293B');
   assert.equal(reportPalette('蓝金').primary, '#23338B');
+  assert.equal(reportPalette('jade-gold').primary, '#1E293B');
   assert.throws(() => reportPalette('nope'), /unknown report palette/);
 });
 

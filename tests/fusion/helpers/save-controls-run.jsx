@@ -35,7 +35,7 @@ try {
     requestPermission:async()=>window.__pickerMode==='denied'?'denied':'granted',
     createWritable:async()=>({write:async html=>{
      if(window.__pickerMode==='fail')throw Error('disk full');
-     window.__pendingHtml=html;
+     window.__pendingHtml=typeof html==='string'?html:await html.text();
      if(window.__pickerMode==='pause')await new Promise(resolve=>window.__resumeWrite=resolve);
     },close:async()=>{window.__selectedHtml=window.__pendingHtml;window.__writes.push(window.__pendingHtml);},abort:async()=>{}})
    }];

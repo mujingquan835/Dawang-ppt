@@ -13,6 +13,16 @@ function rgbToHex([r, g, b]) {
   return '#' + [r, g, b].map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('').toUpperCase();
 }
 
+function luminance(hex) {
+  const rgb = hexToRgb(hex);
+  if (!rgb) return 0;
+  const [r, g, b] = rgb.map((v) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
 export function mixHex(a, b, t) {
   const ra = hexToRgb(a), rb = hexToRgb(b);
   if (!ra || !rb) return a || '#23338B';
@@ -21,6 +31,7 @@ export function mixHex(a, b, t) {
 
 export function uiTokens(palette = {}) {
   const dark = Boolean(palette.dark);
+  const lightHero = Boolean(palette.lightHero);
   const bg = palette.bg || (dark ? '#0D1526' : '#FFFFFF');
   const surface = palette.surface || (dark ? '#152238' : '#FFFFFF');
   const surfaceMuted = dark ? mixHex(surface, '#FFFFFF', 0.05) : '#F8FAFC';
@@ -33,16 +44,19 @@ export function uiTokens(palette = {}) {
   const line = palette.line || (dark ? '#283C5C' : '#E2E6EE');
   const pale = palette.pale || (dark ? mixHex(surface, primary, 0.16) : mixHex(primary, '#FFFFFF', 0.93));
   const softSec = palette.softSecondary || (dark ? mixHex(surface, secondary, 0.16) : mixHex(secondary, '#FFFFFF', 0.84));
-  const popSoft = dark ? mixHex(surface, pop, 0.18) : mixHex(pop, '#FFFFFF', 0.90);
-  const onSolid = dark ? (palette.onSolid || '#0D1526') : '#FFFFFF';
-  const okBg = dark ? '#11302B' : '#ECFDF5';
-  const okFg = dark ? '#34D399' : '#047857';
-  const errBg = dark ? '#321820' : '#FEF2F2';
-  const errFg = dark ? '#FB7185' : '#DC2626';
+  const popSoft = palette.highlightBg || (dark ? mixHex(surface, pop, 0.18) : mixHex(pop, '#FFFFFF', 0.90));
+  const onSolid = dark ? (palette.onSolid || (luminance(primary) > 0.20 ? '#0B1120' : '#FFFFFF')) : '#FFFFFF';
+  const onPop = luminance(pop) > 0.20 ? '#0B1120' : '#FFFFFF';
+  // Restraint: derive feedback states strictly from primary (positive/baseline) and pop (alert/focus),
+  // avoiding uncoordinated green/red injections that push slide palettes past 3 hues.
+  const okBg = pale;
+  const okFg = primary;
+  const errBg = popSoft;
+  const errFg = pop;
   const deepFocus = dark ? mixHex(bg, primary, 0.24) : mixHex('#0F172A', primary, 0.45);
   return {
-    dark, bg, surface, surfaceMuted, primary, secondary, pop, ink, body, muted, line,
-    pale, softSec, popSoft, onSolid, okBg, okFg, errBg, errFg, deepFocus,
+    dark, lightHero, bg, surface, surfaceMuted, primary, secondary, pop, ink, body, muted, line,
+    pale, softSec, popSoft, onSolid, onPop, okBg, okFg, errBg, errFg, deepFocus,
   };
 }
 
@@ -114,7 +128,7 @@ export function uiStatusBadge({ id, x, y, text, tone = 'primary', palette, heigh
     pop: { fill: t.popSoft, fg: t.pop, stroke: t.pop },
     primary: { fill: t.pale, fg: t.primary, stroke: t.line },
     solid: { fill: t.primary, fg: t.onSolid, stroke: null },
-    solidPop: { fill: t.pop, fg: '#FFFFFF', stroke: null },
+    solidPop: { fill: t.pop, fg: t.onPop, stroke: null },
     secondary: { fill: t.softSec, fg: t.ink, stroke: t.secondary },
     err: { fill: t.errBg, fg: t.errFg, stroke: t.errFg },
     muted: { fill: t.surfaceMuted, fg: t.muted, stroke: t.line },
@@ -171,7 +185,7 @@ export function uiFloatingStatPills({ id, x, y, width, items = [], palette, dark
     const lblColor = darkSurface ? mixHex('#FFFFFF', t.secondary, 0.25) : t.muted;
     elements.push(shape(`${id}-pill-${i}`, [px, y, pillW, h], { fill, stroke, strokeWidth: 1.5, radius: 46 }));
     elements.push(shape(`${id}-ico-${i}`, [px + 14, y + 17, 58, 58], { fill: isHi ? t.pop : t.pale, radius: 29 }, { shape: 'ellipse' }));
-    elements.push(txt(`${id}-icx-${i}`, String(i + 1).padStart(2, '0'), [px + 14, y + 32, 58, 30], { fontSize: 22, fontWeight: 900, color: isHi ? '#FFFFFF' : t.primary, textAlign: 'center', lineHeight: 1.2 }));
+    elements.push(txt(`${id}-icx-${i}`, String(i + 1).padStart(2, '0'), [px + 14, y + 32, 58, 30], { fontSize: 22, fontWeight: 900, color: isHi ? t.onPop : t.primary, textAlign: 'center', lineHeight: 1.2 }));
     const valStr = `${d.value ?? ''}${d.unit ? ' ' + d.unit : ''}`;
     const vSize = fitSize(valStr, pillW - 96, 32, 20);
     elements.push(txt(`${id}-val-${i}`, valStr, [px + 84, y + 14, pillW - 98, 40], { fontSize: vSize, fontWeight: 900, color: valColor, lineHeight: 1.15 }));
@@ -195,7 +209,7 @@ export function uiCalloutBanner({ id, x, y, width, height = 82, label = '核心�
     shape(`${id}-box`, [x, y, width, height], { fill: bgFill, stroke: borderCol, strokeWidth: 1.5, radius: 14 }),
     shape(`${id}-bar`, [x, y + 8, 7, height - 16], { fill: barFill, radius: 4 }),
     shape(`${id}-ico`, [x + 22, y + Math.round((height - 38) / 2), 38, 38], { fill: barFill, radius: 10 }),
-    txt(`${id}-icx`, isPop ? '!' : '★', [x + 22, y + Math.round((height - 26) / 2), 38, 26], { fontSize: 19, fontWeight: 900, color: isPop ? '#FFFFFF' : t.onSolid, textAlign: 'center', lineHeight: 1.2 }),
+    txt(`${id}-icx`, isPop ? '!' : '★', [x + 22, y + Math.round((height - 26) / 2), 38, 26], { fontSize: 19, fontWeight: 900, color: isPop ? t.onPop : t.onSolid, textAlign: 'center', lineHeight: 1.2 }),
     txt(`${id}-lbl`, label, [textX, y + 11, textW, 24], { fontSize: 16, fontWeight: 700, color: barFill, lineHeight: 1.25 }),
     txt(`${id}-tx`, text, [textX, y + 36, textW, height - 42], { fontSize: bodySize, fontWeight: 400, color: t.ink, lineHeight: 1.38 }),
   ];
@@ -469,7 +483,7 @@ export function uiMilestoneStepper({ id, x, y, width, height = 340, periods = []
       strokeWidth: 3, radius: nodeD / 2,
     }, { shape: 'ellipse' }));
     elements.push(txt(`${id}-nx-${i}`, isDone ? '✓' : String(i + 1), [nx, y + 10, nodeD, 28], {
-      fontSize: 21, fontWeight: 900, color: isCurr ? '#FFFFFF' : isDone ? t.onSolid : t.muted, textAlign: 'center', lineHeight: 1.2,
+      fontSize: 21, fontWeight: 900, color: isCurr ? t.onPop : isDone ? t.onSolid : t.muted, textAlign: 'center', lineHeight: 1.2,
     }));
 
     elements.push(shape(`${id}-card-${i}`, [cx, cardY, cw, cardH], {

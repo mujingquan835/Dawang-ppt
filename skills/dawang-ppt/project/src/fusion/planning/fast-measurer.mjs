@@ -1,8 +1,6 @@
-// Pure-Node fast text & image measurer implementing the exact interface of createLayoutMeasurer().
-// Enables sub-second whole-deck composition via composeReportDeck with ZERO headless Chrome startup.
-import fs from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { readImageBytesSize } from '../export/ir-collect.mjs';
+// Isomorphic (Node + Browser) fast text & image measurer implementing the exact interface of createLayoutMeasurer().
+// Enables sub-second whole-deck & live single-slide composition via composeReportDeck with ZERO headless Chrome startup.
+import { imageSize as lookupImageSize } from '../authoring/layout-kit.mjs';
 import { resolveSlideStyle } from '../styles/registry.mjs';
 
 const CJK_OR_FULL = /[\u2E80-\u9FFF\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFFEF\u3000-\u303F\u2010-\u203B]/;
@@ -112,28 +110,12 @@ function measureTextSpec(spec, defaultStyle) {
 
 function readLocalImageSize(src) {
   if (!src) throw new Error('Image source missing');
-  if (src.startsWith('data:')) {
-    const comma = src.indexOf(',');
-    const head = Buffer.from(src.slice(comma + 1, comma + 1 + 175000), 'base64');
-    const sz = readImageBytesSize(head);
-    if (sz) return sz;
-    throw new Error('Unsupported data URI image header');
+  let target = String(src);
+  if (target.startsWith('file:') && typeof process !== 'undefined' && typeof process.getBuiltinModule === 'function') {
+    const nodeUrl = process.getBuiltinModule('node:url');
+    if (nodeUrl?.fileURLToPath) target = nodeUrl.fileURLToPath(target);
   }
-  const abs = src.startsWith('file:') ? fileURLToPath(src) : src;
-  const fd = fs.openSync(abs, 'r');
-  try {
-    const buf = Buffer.alloc(65536);
-    const n = fs.readSync(fd, buf, 0, buf.length, 0);
-    const sz = readImageBytesSize(buf.subarray(0, n));
-    if (sz) return sz;
-    // Retry reading full file if JPEG has large EXIF header before SOF marker
-    const full = fs.readFileSync(abs);
-    const sz2 = readImageBytesSize(full);
-    if (sz2) return sz2;
-    throw new Error('Could not parse image dimensions: ' + abs);
-  } finally {
-    fs.closeSync(fd);
-  }
+  return lookupImageSize(target);
 }
 
 export function createFastMeasurer() {

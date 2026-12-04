@@ -49,15 +49,13 @@ try{
  await page.evaluate(()=>window.__fusionEditor.undo());assert.equal((await read()).slides[0].elements[1].bounds[0],200);
  await page.evaluate(()=>window.__fusionEditor.redo());assert.deepEqual((await read()).slides[0].elements[1].bounds,moved);
  await page.locator('#deck [data-fusion-element="photo"]').click();
- assert.equal(await page.locator('#fusion-layers').getAttribute('open'),null);
- await page.locator('#fusion-layers summary').click();
- for(const label of ['X','Y','宽度','高度','焦点（如 50% 50%）'])assert.equal(await page.getByLabel(label,{exact:true}).count(),0);
- await page.getByRole('button',{name:'裁切图片',exact:true}).click();
+ assert.equal(await page.getByLabel('焦点（如 50% 50%）',{exact:true}).count(),0);
+ await page.getByRole('button',{name:'手动裁切',exact:true}).click();
  const cropHandle=page.locator('#deck [data-crop-handle="se"]');
  let cb=await cropHandle.boundingBox();await page.mouse.move(cb.x+cb.width/2,cb.y+cb.height/2);await page.mouse.down();await page.mouse.move(cb.x-55,cb.y-35,{steps:5});await page.mouse.up();
  await page.getByRole('button',{name:'取消裁切',exact:true}).click();
  assert.equal((await read()).slides[0].elements[1].crop,undefined);assert.deepEqual((await read()).slides[0].elements[1].bounds,moved);
- await page.getByRole('button',{name:'裁切图片',exact:true}).click();
+ await page.getByRole('button',{name:'手动裁切',exact:true}).click();
  cb=await cropHandle.boundingBox();await page.mouse.move(cb.x+cb.width/2,cb.y+cb.height/2);await page.mouse.down();await page.mouse.move(cb.x-55,cb.y-35,{steps:5});await page.mouse.up();
  await page.getByRole('button',{name:'放大图片',exact:true}).click();
  const cropFrame=await page.locator('#deck [data-crop-frame]').boundingBox();await page.mouse.move(cropFrame.x+80,cropFrame.y+80);await page.mouse.down();await page.mouse.move(cropFrame.x+105,cropFrame.y+95,{steps:4});await page.mouse.up();
@@ -65,7 +63,7 @@ try{
  const cropped=(await read()).slides[0].elements[1];assert.equal(cropped.crop.length,4);assert(cropped.crop[2]<1&&cropped.crop[3]<1);assert(cropped.bounds[2]<moved[2]);
  await page.evaluate(()=>window.__fusionEditor.undo());assert.deepEqual((await read()).slides[0].elements[1].bounds,moved);assert.equal((await read()).slides[0].elements[1].crop,undefined);
  await page.evaluate(()=>window.__fusionEditor.redo());assert.deepEqual((await read()).slides[0].elements[1].crop,cropped.crop);
- assert.equal(await page.locator('#fusion-layers').evaluate(e=>e.open),true);
+ assert.equal(await page.locator('#fusion-inspector').count(),1);
  await page.locator('#deck [data-fusion-element="title"]').click();
  const font=page.getByLabel('字体',{exact:true});await font.selectOption('Arial');
  await page.evaluate(()=>window.__fusionEditor.undo());assert(!(await page.locator('#deck [data-fusion-element="title"]').evaluate(e=>getComputedStyle(e).fontFamily)).includes('Arial'));
@@ -95,7 +93,7 @@ try{
  assert(xml.includes('FF0000'));assert(xml.includes('sz="4000"'));assert(xml.includes('typeface="Arial"'));
  // Export while cropping: committing cannot depend on pressing Confirm first.
  await page.locator('#deck [data-fusion-element="photo"]').click();
- await page.getByRole('button',{name:'裁切图片',exact:true}).click();
+ await page.getByRole('button',{name:'手动裁切',exact:true}).click();
  await page.getByRole('button',{name:'放大图片',exact:true}).click();
  const htmlDownload=page.waitForEvent('download');
  await page.evaluate(()=>window.__exportDeckHtml());

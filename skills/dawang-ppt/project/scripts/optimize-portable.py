@@ -20,19 +20,88 @@ COMMON_ZH = (
 )
 
 
+DEFAULT_SOURCE_HAN_TTC = "/Users/meimaodawang/Library/Fonts/SourceHanSans.ttc"
+DEFAULT_YOUSHE_TTF = "/Users/meimaodawang/Library/Fonts/优设标题黑.ttf"
+SOURCE_HAN_WEIGHT_INDEX = {300: 7, 400: 17, 700: 32, 900: 42}
+
+
+def _resolve_source_font_spec(family: str, weight: int | str, file_path: str = "") -> tuple[str, int] | None:
+    fam = str(family or "").lower()
+    if "youshe" in fam and Path(DEFAULT_YOUSHE_TTF).is_file():
+        return (DEFAULT_YOUSHE_TTF, -1)
+    if "source han" in fam and Path(DEFAULT_SOURCE_HAN_TTC).is_file():
+        w_str = str(weight or "").strip()
+        fname = Path(file_path).name
+        if "300" in fname or w_str in ("300", "100 350"):
+            return (DEFAULT_SOURCE_HAN_TTC, SOURCE_HAN_WEIGHT_INDEX[300])
+        if "700" in fname or w_str in ("700", "551 799"):
+            return (DEFAULT_SOURCE_HAN_TTC, SOURCE_HAN_WEIGHT_INDEX[700])
+        if "900" in fname or w_str in ("900", "800 900"):
+            return (DEFAULT_SOURCE_HAN_TTC, SOURCE_HAN_WEIGHT_INDEX[900])
+        try:
+            w = int(w_str.split()[-1])
+        except (TypeError, ValueError):
+            w = 400
+        font_num = SOURCE_HAN_WEIGHT_INDEX.get(w, 17)
+        return (DEFAULT_SOURCE_HAN_TTC, font_num)
+    return None
+
+
 def subset_one_font(spec: dict) -> dict:
     from fontTools.subset import Options, Subsetter
     from fontTools.ttLib import TTFont
 
     file_path = spec["file"]
-    is_display = "youshe" in spec.get("family", "").lower()
-    chars = set(BASE_ASCII + CJK_PUNCT + spec.get("text", ""))
-    if not is_display:
-        chars.update(COMMON_ZH)
+    out_format = spec.get("format", "woff2")
+    raw_bytes = Path(file_path).read_bytes()
 
-    font = TTFont(file_path)
+    if out_format == "woff2" and Path(file_path).suffix.lower() == ".woff2":
+        font = TTFont(io.BytesIO(raw_bytes))
+        existing_cps = set((font.getBestCmap() or {}).keys())
+        needed_cps = {
+            ord(ch)
+            for ch in spec.get("text", "")
+            if ord(ch) >= 0x20 and not ch.isspace()
+        }
+        missing_cps = needed_cps - existing_cps
+        src_spec = _resolve_source_font_spec(spec.get("family", ""), spec.get("weight", 400), file_path) if missing_cps else None
+        if src_spec:
+            src_path, font_num = src_spec
+            open_kwargs = {"fontNumber": font_num} if font_num >= 0 else {}
+            src_font = TTFont(src_path, **open_kwargs)
+            src_cps = set((src_font.getBestCmap() or {}).keys())
+            if missing_cps & src_cps:
+                opts = Options()
+                opts.flavor = "woff2"
+                opts.layout_features = ["kern", "liga"]
+                opts.desubroutinize = False
+                sub = Subsetter(opts)
+                sub.populate(unicodes=sorted(existing_cps | (needed_cps & src_cps)))
+                sub.subset(src_font)
+                buf = io.BytesIO()
+                src_font.save(buf)
+                return {
+                    "family": spec["family"],
+                    "weight": spec["weight"],
+                    "style": spec.get("style", "normal"),
+                    "format": out_format,
+                    "data": base64.b64encode(buf.getvalue()).decode("ascii"),
+                }
+
+        return {
+            "family": spec["family"],
+            "weight": spec["weight"],
+            "style": spec.get("style", "normal"),
+            "format": out_format,
+            "data": base64.b64encode(raw_bytes).decode("ascii"),
+        }
+
+    # Non-woff2 fallback: preserve existing prebuilt subset behavior if a custom format is requested
+    chars = set(BASE_ASCII + CJK_PUNCT + spec.get("text", ""))
+    chars.update(COMMON_ZH)
+    font = TTFont(io.BytesIO(raw_bytes))
     opts = Options()
-    opts.flavor = spec.get("format", "woff2")
+    opts.flavor = out_format
     opts.layout_features = ["kern", "liga"]
     opts.desubroutinize = False
     sub = Subsetter(opts)
@@ -44,7 +113,7 @@ def subset_one_font(spec: dict) -> dict:
         "family": spec["family"],
         "weight": spec["weight"],
         "style": spec.get("style", "normal"),
-        "format": spec.get("format", "woff2"),
+        "format": out_format,
         "data": base64.b64encode(buf.getvalue()).decode("ascii"),
     }
 

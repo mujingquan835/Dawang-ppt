@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {createRequire} from 'node:module';
-import {REPORT_PALETTES} from '../project/src/fusion/authoring/report-palettes.mjs';
+import {REPORT_PALETTES,resolvePaletteEntry} from '../project/src/fusion/authoring/report-palettes.mjs';
 import {colorRoles} from '../project/src/fusion/authoring/layout-kit.mjs';
 
 const escape=value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
@@ -14,8 +14,8 @@ export function validatePaletteOptions(input){
  if(!input||!Array.isArray(input.options)||!input.options.length)throw Error('options must contain a recommendation');
  const seen=new Set();
  const options=input.options.map(o=>{
-  // {report:'blue-gold'} picks one of the nine report palettes (the main candidates); name, colours and source follow.
-  if(o?.report){const r=REPORT_PALETTES.find(x=>x.id===o.report||x.name===o.report);if(!r)throw Error('unknown report palette: '+o.report+' (choose '+REPORT_PALETTES.map(x=>x.id).join(' / ')+')');o={id:o.id||r.id,name:o.name||r.name,reason:o.reason||r.fit,source:o.source||'九组汇报配色：'+r.name,...(r.limits?{limits:r.limits}:{}),...o,palette:{surface:r.palette.pale,...r.palette,...(o.palette||{})}};}
+  // {report:'blue-gold'} picks one of the curated enterprise report palettes; name, colours and source follow.
+  if(o?.report){const r=resolvePaletteEntry(o.report);if(!r)throw Error('unknown report palette: '+o.report+' (choose '+REPORT_PALETTES.map(x=>x.id).join(' / ')+')');const matchedName=(r.id===o.report||r.name===o.report||r.name.replace(/色$/,'')===o.report)?(o.report===r.name.replace(/色$/,'')?o.report:r.name):r.name;o={id:o.id||r.id,name:o.name||matchedName,reason:o.reason||r.fit,source:o.source||'三套精修企业配色：'+matchedName,...(r.limits?{limits:r.limits}:{}),...o,palette:{surface:r.palette.pale,...r.palette,...(o.palette||{})}};}
   if(typeof o?.id!=='string'||!/^[-a-zA-Z0-9_]+$/.test(o.id))throw Error('option id must use letters, numbers, hyphens or underscores');
   if(seen.has(o.id))throw Error('duplicate option id: '+o.id);seen.add(o.id);
   for(const k of ['name','reason','source'])if(typeof o[k]!=='string'||!o[k].trim())throw Error(k+' is required for '+o.id);

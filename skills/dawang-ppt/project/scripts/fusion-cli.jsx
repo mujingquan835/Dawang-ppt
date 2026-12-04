@@ -112,11 +112,11 @@ async function main(args = process.argv.slice(2)) {
   if(mode==='rules:checklist'){const r=ruleItems(input);const perItem=args.includes('--items');const units=perItem?r.items.map(i=>i.id):r.sections.map(x=>x.id);console.log(JSON.stringify({...r,sections:r.sections.map(x=>({...x,rules:r.items.filter(i=>i.section===x.id).map(i=>i.text)})),items:undefined,skeleton:{scenario:input,items:Object.fromEntries(units.map(id=>[id,{status:'',how:'',evidence:[{slideId:'',elementIds:[]}],reason:''}]))},note:perItem?'旧版逐条清单（v1 工程）。':'填入 contentPlan.ruleChecklist：每个章节一条。applied 写 how（这一章的要求在本稿怎么落实）与 evidence（指向实际 slideId/elementIds）；not-applicable/user-override 写 reason。sections[].rules 是该章原文要点，逐条读完再写。禁止卡片/矩形、禁止均分、统一圆角、场景配色、AI 配色这些被用户替换的条款按 Dawang 版式例外表（HS-01…HS-07）处理：所在章节照常记为 applied，在 how 里写其余要求怎么落实并引用 HS 编号，不要把整章记成 user-override。'},null,2));return;}
   if(mode==='outline:check'){if(!input)throw Error('outline:check <outline.json>');const file=absolute(input);console.log(JSON.stringify(checkOutline(JSON.parse(fs.readFileSync(file,'utf8')),{baseDir:path.dirname(file)}),null,2));return;}
   if(mode==='outline:lint'){
-   if(!input)throw Error('Usage: outline:lint <outline.json> [--pack <material-pack.json>] [--md <outline-plan.md>] [--write [<out.json>]]');
+   if(!input)throw Error('Usage: outline:lint <outline.json> [--pack <material-pack.json>] [--md <outline-plan.md>] [--apply-upgrades] [--write [<out.json>]]');
    const file=absolute(input);
    const flag=name=>args.includes(name)?args[args.indexOf(name)+1]:undefined;
    const raw=JSON.parse(fs.readFileSync(file,'utf8'));
-   const {outline:normalized,report}=normalizeAndLintOutline(raw,{packFile:flag('--pack')&&absolute(flag('--pack')),baseDir:path.dirname(file)});
+   const {outline:normalized,report}=normalizeAndLintOutline(raw,{packFile:flag('--pack')&&absolute(flag('--pack')),baseDir:path.dirname(file),applyUpgrades:args.includes('--apply-upgrades')});
    const mdOut=flag('--md');
    let mdFile=null;
    if(mdOut){mdFile=absolute(mdOut);fs.mkdirSync(path.dirname(mdFile),{recursive:true});fs.writeFileSync(mdFile,renderOutlinePlanMarkdown(normalized,report));}
@@ -140,14 +140,18 @@ async function main(args = process.argv.slice(2)) {
    return;
   }
   if(mode==='fast:build'){
-   if(!input||!output)throw Error('Usage: fast:build <outline.json|authored.json|deck-project.json> <output.html> [--pptx <output.pptx>] [--preview <overview.png>] [--pack <material-pack.json>] [--palette <id>] [--font <bodyFont>] [--title-font <displayFont>] [--workspace <dir>]');
+   if(!input||!output)throw Error('Usage: fast:build <outline.json|authored.json|deck-project.json> <output.html> [--pptx <output.pptx>] [--preview <overview.png>] [--pack <material-pack.json>] [--merge-from <existing.html>] [--only <id1,id2>] [--palette <id>] [--font <bodyFont>] [--title-font <displayFont>] [--workspace <dir>]');
    const flag=name=>args.includes(name)?args[args.indexOf(name)+1]:undefined;
+   if(args.includes('--merge-from') && (!flag('--merge-from') || flag('--merge-from').startsWith('--'))) throw Error('--merge-from 缺少底稿路径');
+   const onlyRaw=flag('--only');
    const r=await fastBuildDeck({
     inputFile:absolute(input),
     outFile:absolute(output),
     pptxFile:flag('--pptx')&&absolute(flag('--pptx')),
     previewFile:flag('--preview')&&absolute(flag('--preview')),
     packFile:flag('--pack')&&absolute(flag('--pack')),
+    mergeFromHtml:flag('--merge-from')&&absolute(flag('--merge-from')),
+    onlySlides:onlyRaw?onlyRaw.split(',').map(s=>s.trim()).filter(Boolean):null,
     palette:flag('--palette')||null,
     header:flag('--header')||'tag',
     footer:flag('--footer'),

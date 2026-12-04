@@ -90,7 +90,11 @@ export function mountSaveControls({ portable, getKey, save, validateSource }) {
   };
   const failed = (error) => {
     finish();
-    show(error?.name === 'AbortError' ? (dirty() ? '已取消' : '未修改') : '保存失败', 'error');
+    const label = error?.name === 'AbortError' ? '已取消'
+      : error?.name === 'NotAllowedError' ? '需要写入授权'
+      : error?.name === 'SourceFileMismatch' ? '请选择原文件'
+      : '保存失败';
+    show(label, 'error');
     state.title = error?.message || '保存失败';
   };
   const run = async (selectFile = false) => {
@@ -98,7 +102,7 @@ export function mountSaveControls({ portable, getKey, save, validateSource }) {
     let handle = chosenFile;
     try {
       if (portable && typeof window.showOpenFilePicker !== 'function' && !handle) {
-        show('需 Chrome/Edge', 'error');
+        show('当前浏览器不支持保存', 'error');
         return { ok: false };
       }
       if (portable && (selectFile || !handle)) {
@@ -114,7 +118,7 @@ export function mountSaveControls({ portable, getKey, save, validateSource }) {
         if (!handle) throw Error('尚未关联源文件');
         const permission = handle.queryPermission ? await handle.queryPermission({ mode: 'readwrite' }) : 'granted';
         if (permission !== 'granted' && (!handle.requestPermission || (await handle.requestPermission({ mode: 'readwrite' })) !== 'granted')) {
-          throw Error('尚未获得源文件写入授权，修改仍保留在页面中');
+          throw new DOMException('尚未获得源文件写入授权，修改仍保留在页面中', 'NotAllowedError');
         }
         await validateSource?.(handle);
       }

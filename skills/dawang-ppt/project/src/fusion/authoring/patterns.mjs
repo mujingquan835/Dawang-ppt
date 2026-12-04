@@ -259,7 +259,7 @@ export function targetVsActual({ theme, grid, header, period = '', overall, item
     items.forEach((it, i) => { if (it.detail) { const [cx, cw] = cols[i]; elements.push(textElement({ id: `detail-${i + 1}`, text: it.detail, bounds: [cx + 24, y, cw - 48, textHeight(it.detail, 22, cw - 48, 1.5)], style: theme.font(22, { color: p.muted, lineHeight: 1.5 }) })); } });
     y += detailH;
   }
-  const zones = [['targets', 'data', [x, top, w, dataBottom - top - gap]]];
+  const zones = [['targets', 'data', [x, top, w, planH]], ['actual', 'data', [x, top + planH + gap, w, stripH]]];
   if (rateH || detailH) zones.push(['explain', 'support', [x, dataBottom - 4, w, y - dataBottom + 8]]);
   if (analysisH) {
     y += gap;

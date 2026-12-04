@@ -324,6 +324,15 @@ export async function serializePortablePartsFast({
   let deckCss = baseStyleNode ? baseStyleNode.textContent : '';
   if (fontsNode && fontsJson.length > 4) {
     deckCss = deckCss.replace(/@font-face\s*\{[^}]*\}/gi, '').trim();
+  } else {
+    // Served decks keep font files beside the page. Embed those CSS resources
+    // before making a snapshot that can be moved or opened offline.
+    const resources = new Map();
+    for (const [match, , url] of deckCss.matchAll(/url\(\s*(['"]?)([^)'"\s]+)\1\s*\)/gi)) {
+      if (/^(data:|#)/i.test(url)) continue;
+      if (!resources.has(url)) resources.set(url, await fetchToDataUrl(url));
+      deckCss = deckCss.replace(match, () => `url("${resources.get(url)}")`);
+    }
   }
 
   // 5. Reuse inlined vendor scripts and editor runtime verbatim (or fetch once if in served mode)
@@ -423,7 +432,7 @@ export async function serializePortableHtml({ document: doc, project, resolveAss
     return value;
   };
   const p = await mapMedia(structuredClone(project));
-  clone.querySelectorAll('.fusion-selection,.fusion-guide,.fusion-crop-editor,.deck-export-overlay,.page-transition-stage,#fusion-save-controls,#fusion-history-controls,#fusion-status,.deck-busy').forEach((n) => n.remove());
+  clone.querySelectorAll('.fusion-selection,.fusion-guide,.fusion-crop-editor,.deck-export-overlay,.page-transition-stage,#fusion-save-controls,#fusion-history-controls,#fusion-status,#deck-present-hud,.deck-busy').forEach((n) => n.remove());
   clone.querySelector('#deck-rail-list')?.replaceChildren();
   const body = clone.querySelector('body');
   if (body) {

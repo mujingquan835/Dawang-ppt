@@ -2,11 +2,25 @@ import { imageElement } from './elements.mjs';
 import { validImageCrop } from '../scene/image-crop.mjs';
 import { REPORT_ROLES, REPORT_ROLES_COMFY, REPORT_ROLES_COMPACT, REPORT_ROLES_HERO, REPORT_ROLES_LARGE, REPORT_ROLES_ROOMY, actionPanel, categoryBreakdownCard, conversionFunnel, createTheme, diagnosisTrio, dualTrackRoadmap, executiveBriefCard, featureMatrixCard, groupedBarChart, hubArchitecture, icebergModel, imageSize, kpiStrip, labelBand, metricBento, metricTiles, modernGantt, multiLineChart, okrGoalTree, orbitFlywheel, periodTracker, photoGroup, pyramidStack, quadrantMatrix, quoteCards, radarScoreCard, radialGauges, rankedBarList, readableInk, riskMitigationStrip, specProfileCard, textWidth, colorRoles, lighten, pointList, pointsHeight } from './layout-kit.mjs';
 import { comparePair, periodBand, periodTimeline } from './report-kit.mjs';
-import path from 'node:path';
 import { capacityFlow, capacityTable, flowEdgeBindings, measureModule } from './capacity-kit.mjs';
 import { reportPalette } from './report-palettes.mjs';
 import { figuresIn } from './wording.mjs';
-import { rulesProvider } from '../rules/index.mjs';
+
+function resolvePhotoSrc(baseDir, src) {
+  const s = String(src || '');
+  if (!s || !baseDir || /^(data:|blob:|https?:|portable-asset:|\/|[A-Za-z]:[\\/])/i.test(s)) return s;
+  const nodePath = typeof process !== 'undefined' && typeof process.getBuiltinModule === 'function'
+    ? process.getBuiltinModule('node:path')
+    : null;
+  if (nodePath) return nodePath.resolve(baseDir, s);
+  return `${String(baseDir).replace(/\/+$/, '')}/${s.replace(/^\.\//, '')}`;
+}
+
+function activeRulesProvider() {
+  return typeof process !== 'undefined' && process.env?.DAWANG_PPT_RULES_PROVIDER === 'original'
+    ? 'original'
+    : 'bundled';
+}
 
 // Whole-deck composer for work reports. The agent decides content and reading order in the outline; this code does the
 // geometry, the equal heights, the fit to the page and the region bindings, so a deck comes out the same way whichever
@@ -96,16 +110,23 @@ export function defaultLayout(page, zoneIds) {
   const allTallPortrait = photos.length > 0 && photos.length <= 2 && photos.every((ph) => {
     try { return (validImageCrop(ph.crop) ? aspect(ph.src) * ph.crop[2] / ph.crop[3] : aspect(ph.src)) < 0.88; } catch { return false; }
   });
-  // Full-width band preference: when 3+ photos can form a balanced bottom visual strip,
-  // or when a full-width KPI strip (3–5 figures) coexists with items/table and landscape photos,
-  // stacking full-width rows keeps the KPI strip wide and expansive instead of squeezing it into a narrow side column.
-  const preferFullBand = has('photos') && !allTallPortrait && (photos.length >= 3 || (has('metrics') && asList(page.data).length >= 3 && (has('items') || has('table') || has('breakdown') || has('compare') || has('periods') || has('funnel') || has('hub') || has('matrix') || has('diagnosis') || has('tracker') || has('featureMatrix') || has('gauges') || has('pyramid') || has('gantt') || has('quotes') || has('barChart') || has('lineChart') || has('rankList') || has('execBrief') || has('orbit') || has('iceberg') || has('radar') || has('specCard') || has('okr') || has('risks') || has('dualTrack'))));
+  // Single non-panoramic photo (e.g. 16:10 app screenshot, 4:3 photo, or portrait poster, ratio < 2.35) must NEVER be
+  // dumped into a 1728px full-width bottom strip where it shrinks into a tiny centered stamp flanked by wide grey voids!
+  const singleCompactPhoto = photos.length === 1 && (() => {
+    try { return (validImageCrop(photos[0].crop) ? aspect(photos[0].src) * photos[0].crop[2] / photos[0].crop[3] : aspect(photos[0].src)) < 2.35; } catch { return false; }
+  })();
+  const hasWideMetrics = has('metrics') && asList(page.data).length >= 3;
+  const nonMetricCore = core.filter((z) => z !== 'metrics');
+  const preferFullBand = has('photos') && !allTallPortrait && !singleCompactPhoto && (photos.length >= 3 || (hasWideMetrics && nonMetricCore.length > 0));
   if (order.length) {
     // Modules follow the stated order; neighbouring flows share a row.
     const at = (z) => order.indexOf(z) < 0 ? 999 : order.indexOf(z), seq = [...core, ...flows].sort((a, b) => at(a) - at(b)), isFlow = (z) => flows.includes(z), mid = [];
     for (const z of seq) { const last = mid[mid.length - 1]; if (isFlow(z) && Array.isArray(last) && last.length === 1 && isFlow(last[0])) last.push(z); else mid.push(isFlow(z) ? [z] : z); }
     const flat = mid.map((r) => (Array.isArray(r) && r.length === 1 ? r[0] : r));
     if (has('photos')) {
+      if (singleCompactPhoto && hasWideMetrics && nonMetricCore.length > 0) {
+        return [...tops, 'metrics', { left: nonMetricCore, right: 'photos' }, ...flows, ...(bottoms.length ? [bottoms.length > 1 ? bottoms : bottoms[0]] : [])];
+      }
       if (preferFullBand || order.includes('photos')) {
         const ordered = [...tops, ...flat, 'photos', ...bottoms].sort((a, b) => {
           const za = Array.isArray(a) ? a[0] : a, zb = Array.isArray(b) ? b[0] : b;
@@ -125,6 +146,11 @@ export function defaultLayout(page, zoneIds) {
   for (let i = 0; i < flows.length; i += 2) pairs.push(flows.length - i > 1 ? [flows[i], flows[i + 1]] : flows[i]);
   const rows = [];
   if (has('photos')) {
+    if (singleCompactPhoto && hasWideMetrics && nonMetricCore.length > 0) {
+      rows.push(...tops, 'metrics', { left: nonMetricCore, right: 'photos' }, ...pairs);
+      if (bottoms.length) rows.push(bottoms.length > 1 ? bottoms : bottoms[0]);
+      return rows;
+    }
     if (preferFullBand) {
       rows.push(...tops, ...core, ...pairs, 'photos');
       if (bottoms.length) rows.push(bottoms.length > 1 ? bottoms : bottoms[0]);
@@ -226,7 +252,8 @@ export function framedContainPhoto({ id, ph, bounds: [cx, cy, cw, cellH], theme,
   ];
   if (hasChrome) {
     elements.push({ type: 'shape', id: `${id}-chrome-ln`, bounds: [cardX + 1, cy + 22, Math.max(1, cardW - 2), 1], style: { fill: cardStroke } });
-    ['#FDA4AF', '#FCD34D', '#86EFAC'].forEach((dotCol, di) => {
+    const winDot = p.dark ? '#475569' : '#CBD5E1';
+    [winDot, winDot, winDot].forEach((dotCol, di) => {
       elements.push({ type: 'shape', id: `${id}-dot-${di + 1}`, shape: 'ellipse', bounds: [cardX + 12 + di * 13, cy + 8, 7, 7], style: { fill: dotCol, radius: 4 } });
     });
   }
@@ -243,19 +270,49 @@ export function framedContainPhoto({ id, ph, bounds: [cx, cy, cw, cellH], theme,
   return { elements, cardBounds: [cardX, cy, cardW, cellH], imageId };
 }
 
-// Portraits take a column each and landscapes stack in one column, so no picture is forced into the wrong shape.
-function photoColumns(photos) {
-  const cells = photos.map((ph, index) => {
+// Editorial mosaic & balanced columns so mixed aspect-ratio photos never squash into thin strips or leave dead caption gaps.
+function photoCells(photos) {
+  return asList(photos).map((ph, index) => {
     const rawR = validImageCrop(ph.crop) ? aspect(ph.src) * ph.crop[2] / ph.crop[3] : aspect(ph.src);
     const r = isContainPhoto(ph) && rawR < 0.58 ? Math.max(0.58, rawR) : rawR;
     return { ...ph, index, r };
-  }), portrait = cells.filter((c) => c.r < 1), land = cells.filter((c) => c.r >= 1);
-  return [...portrait.map((c) => [c]), ...(land.length ? [land] : [])];
+  });
 }
-const singleColumns = (photos) => photoColumns(photos).flat().sort((a, b) => a.index - b.index).map((c) => [c]);
+function photoColumns(photos) {
+  const cells = photoCells(photos);
+  if (cells.length <= 1) return cells.length ? [[cells[0]]] : [];
+  if (cells.length === 2) {
+    if (cells[0].r < 1 && cells[1].r < 1) return [[cells[0]], [cells[1]]];
+    if (cells[0].r >= 1 && cells[1].r >= 1) return [[cells[0], cells[1]]];
+    // 1 portrait + 1 landscape: side-by-side keeps portrait full-height without brutal vertical crop
+    return [[cells[0]], [cells[1]]];
+  }
+  if (cells.length === 3) {
+    const portrait = cells.filter((c) => c.r < 1), land = cells.filter((c) => c.r >= 1);
+    if (portrait.length === 1 && land.length === 2) return [[portrait[0]], [land[0], land[1]]];
+    if (portrait.length === 0) return [[cells[0]], [cells[1], cells[2]]];
+    if (portrait.length === 3) return portrait.map((c) => [c]);
+    return [...portrait.map((c) => [c]), ...(land.length ? [land] : [])];
+  }
+  // 4+ photos in sidebar: clean 2-column editorial mosaic grid instead of 4 pancake rows
+  const mid = Math.ceil(cells.length / 2);
+  return [cells.slice(0, mid), cells.slice(mid)];
+}
+const singleColumns = (photos, rowH = 0) => {
+  const cells = photoCells(photos);
+  if (cells.length === 4 && rowH >= 340) {
+    return [[cells[0], cells[2]], [cells[1], cells[3]]];
+  }
+  return cells.map((c) => [c]);
+};
 const lineElement = ({ id, from: [ax, ay], to: [bx, by], style }) => { const left = Math.min(ax, bx), top = Math.min(ay, by), w = Math.abs(bx - ax), h = Math.abs(by - ay); return { type: 'line', id, bounds: [left, top, w || 1, h || 1], x1: ax - left, y1: ay - top, x2: bx - left, y2: by - top, style }; };
-const CAP = 34, PHOTO_GAP = 20;
-const naturalPhotoWidth = (cols, H) => cols.reduce((w, col) => w + ((H - col.length * CAP - (col.length - 1) * PHOTO_GAP) / col.length) * (col.reduce((a, c) => a + c.r, 0) / col.length), 0) + (cols.length - 1) * 24;
+const CAP = 32, PHOTO_GAP = 18;
+const capHeightOf = (ph) => (ph && String(ph.caption || '').trim() ? CAP : 0);
+const colCaptionSum = (col) => col.reduce((s, c) => s + capHeightOf(c), 0);
+const naturalPhotoWidth = (cols, H) => cols.reduce((w, col) => {
+  const cellH = Math.max(48, (H - colCaptionSum(col) - (col.length - 1) * PHOTO_GAP) / col.length);
+  return w + cellH * (col.reduce((a, c) => a + c.r, 0) / col.length);
+}, 0) + (cols.length - 1) * 24;
 
 // The height at which a photo group exactly fills the given width.
 const naturalPhotoHeight = (cols, width) => { let lo = 80, hi = 834; for (let i = 0; i < 18; i++) { const mid = (lo + hi) / 2; if (naturalPhotoWidth(cols, mid) > width) hi = mid; else lo = mid; } return Math.round(lo); };
@@ -540,7 +597,7 @@ function pageWriter({ page, zones, theme, measurer }) {
       elements.push({ type: 'shape', id: `acts-card-${m}`, bounds: [cx, cardY, cardW, cardH], style: { fill: cardFill, stroke: cardStroke, strokeWidth: isLastKey ? 2 : 1.5, radius: Math.max(14, theme.radius ?? 14) } });
       elements.push({ type: 'shape', id: `acts-cap-${m}`, bounds: [cx + 18, cardY, cardW - 36, 4], style: { fill: capFill, radius: 2 } });
       elements.push({ type: 'shape', id: `acts-numpill-${m}`, bounds: [cx + pad, cardY + 6 + pad, pillW, pillH], style: { fill: isLastKey ? r.pop : r.band, radius: Math.round(pillH / 2) } });
-      elements.push(text(`acts-num-${m}`, String(m).padStart(2, '0'), [cx + pad, cardY + 6 + pad + 5, pillW, 18], theme.font(14, { fontWeight: 800, color: isLastKey ? '#FFFFFF' : readableInk(p.accent, r.band), textAlign: 'center', lineHeight: 1.2 })));
+      elements.push(text(`acts-num-${m}`, String(m).padStart(2, '0'), [cx + pad, cardY + 6 + pad + 5, pillW, 18], theme.font(14, { fontWeight: 800, color: isLastKey ? r.onPop : readableInk(p.accent, r.band), textAlign: 'center', lineHeight: 1.2 })));
       elements.push(text(`acts-title-${m}`, it.title, [cx + pad, cardY + 6 + pad + pillH + 10, textW, titleH], titleStyle));
       if (it.detail) elements.push(text(`acts-detail-${m}`, it.detail, [cx + pad, cardY + 6 + pad + pillH + 10 + titleH + 8, textW, body(i)], detailStyle));
     });
@@ -566,7 +623,7 @@ function pageWriter({ page, zones, theme, measurer }) {
     const small = big;
     const sizeOf = (i) => (i === k ? big : small), widthOf = (i) => (i === k ? heroW : otherW), naturalOf = (i) => metricTiles({ ...one(items[i], widthOf(i), sizeOf(i), i === k), y: 0 }).height;
     const height = Math.max(Math.max(...items.map((_, i) => naturalOf(i))) + 32, h || 0), elements = [], inside = height - 32;
-    const place = (i, px, py, pw, ph) => elements.push(...metricTiles({ ...one(items[i], pw, sizeOf(i), i === k), x: px, y: py, tileHeight: ph }).elements.map((e) => ({ ...e, id: e.id.replace(/^m-([a-z]+)-1(?=$|-)/, `m-$1-${i + 1}`) })));
+    const place = (i, px, py, pw, ph) => elements.push(...metricTiles({ ...one(items[i], pw, sizeOf(i), i === k), x: px, y: py, tileHeight: ph }).elements.map((e) => ({ ...e, id: e.id.replace(/^m-([a-z-]+?)-1(?=$|-)/, `m-$1-${i + 1}`) })));
     let cx = x + 16;
     items.forEach((_, i) => { place(i, cx, y + 16, widthOf(i), inside); cx += widthOf(i) + gap; });
     const goals = page.data.filter((d) => d.target != null).length, bindings = page.data.map((d, i) => ({ ref: `${pid}:data-${i + 1}`, elementIds: [`m-value-${i + 1}`, ...(goals > 1 && d.target != null ? [`m-note-${i + 1}`] : [])] }));
@@ -834,7 +891,7 @@ function pageWriter({ page, zones, theme, measurer }) {
           if (isNew && onward) {
             const pillW = 114, pillH = 26;
             elements.push({ type: 'shape', id: `cmp-newtag-${k + 1}`, bounds: [sx + sideW - pillW - 18, y + 11, pillW, pillH], style: { fill: r.pop, radius: 13 } });
-            elements.push(text(`cmp-newtag-tx-${k + 1}`, '★ 升级方案', [sx + sideW - pillW - 18, y + 14, pillW, 20], theme.font(14, { fontWeight: 700, color: '#FFFFFF', textAlign: 'center', lineHeight: 1.2 })));
+            elements.push(text(`cmp-newtag-tx-${k + 1}`, '★ 升级方案', [sx + sideW - pillW - 18, y + 14, pillW, 20], theme.font(14, { fontWeight: 700, color: r.onPop, textAlign: 'center', lineHeight: 1.2 })));
           }
         } else {
           elements.push({
@@ -847,7 +904,7 @@ function pageWriter({ page, zones, theme, measurer }) {
           if (isNew && onward) {
             const pillW = 114, pillH = 26;
             elements.push({ type: 'shape', id: `cmp-newtag-${k + 1}`, bounds: [sx + sideW - pillW - 24, y + 15, pillW, pillH], style: { fill: r.pop, radius: 13 } });
-            elements.push(text(`cmp-newtag-tx-${k + 1}`, '★ 升级方案', [sx + sideW - pillW - 24, y + 18, pillW, 20], theme.font(14, { fontWeight: 700, color: '#FFFFFF', textAlign: 'center', lineHeight: 1.2 })));
+            elements.push(text(`cmp-newtag-tx-${k + 1}`, '★ 升级方案', [sx + sideW - pillW - 24, y + 18, pillW, 20], theme.font(14, { fontWeight: 700, color: r.onPop, textAlign: 'center', lineHeight: 1.2 })));
           }
         }
       });
@@ -922,11 +979,11 @@ function pageWriter({ page, zones, theme, measurer }) {
           const rh = finalH[i], midY = centers[i], isDone = i < currIdx, isCurr = i === currIdx;
           const lblW = Math.min(dateW, Math.ceil(textWidth(pd.label || '', 15) * 1.15) + 26);
           vEls.push({ type: 'shape', id: `pd-pill-${i + 1}`, bounds: [x + 22 + (dateW - lblW), midY - 15, lblW, 30], style: { fill: isCurr ? rPd.pop : rPd.band, radius: 15 } });
-          vEls.push(text(`pd-label-${i + 1}`, pd.label || '', [x + 22 + (dateW - lblW), midY - 10, lblW, 22], theme.font(15, { fontWeight: 700, color: isCurr ? '#FFFFFF' : readableInk(solidFill, rPd.band), textAlign: 'center', lineHeight: 1.2 })));
-          if (isCurr) vEls.push({ type: 'shape', id: `pd-halo-${i + 1}`, bounds: [railX - nodeD / 2 - 5, midY - nodeD / 2 - 5, nodeD + 10, nodeD + 10], style: { fill: p.dark ? '#331E18' : lighten(rPd.pop, 0.86), radius: (nodeD + 10) / 2 }, shape: 'ellipse' });
+          vEls.push(text(`pd-label-${i + 1}`, pd.label || '', [x + 22 + (dateW - lblW), midY - 10, lblW, 22], theme.font(15, { fontWeight: 700, color: isCurr ? rPd.onPop : readableInk(solidFill, rPd.band), textAlign: 'center', lineHeight: 1.2 })));
+          if (isCurr) vEls.push({ type: 'shape', id: `pd-halo-${i + 1}`, bounds: [railX - nodeD / 2 - 5, midY - nodeD / 2 - 5, nodeD + 10, nodeD + 10], style: { fill: rPd.softPop, radius: (nodeD + 10) / 2 }, shape: 'ellipse' });
           vEls.push({ type: 'shape', id: `pd-seg-${i + 1}`, ...(i === 0 ? { component: 'periodBand' } : {}), bounds: [railX - nodeD / 2, midY - nodeD / 2, nodeD, nodeD], style: { fill: isCurr ? rPd.pop : isDone ? solidFill : surf, stroke: isCurr ? rPd.pop : isDone ? solidFill : (p.line || '#CBD5E1'), strokeWidth: 2.5, radius: nodeD / 2 }, shape: 'ellipse' });
-          vEls.push(text(`pd-num-${i + 1}`, isDone ? '✓' : String(i + 1), [railX - nodeD / 2, midY - 10, nodeD, 20], theme.font(15, { fontWeight: 900, color: isCurr ? '#FFFFFF' : isDone ? p.inverse : p.muted, textAlign: 'center', lineHeight: 1.2 })));
-          vEls.push({ type: 'shape', id: `pd-card-${i + 1}`, bounds: [cardX, ry, cardW, rh], style: { fill: isCurr ? (p.dark ? '#231D2B' : lighten(rPd.pop, 0.94)) : surf, stroke: isCurr ? rPd.pop : (p.line || '#E2E6EE'), strokeWidth: isCurr ? 2 : 1.5, radius: Math.max(14, theme.radius ?? 14) } });
+          vEls.push(text(`pd-num-${i + 1}`, isDone ? '✓' : String(i + 1), [railX - nodeD / 2, midY - 10, nodeD, 20], theme.font(15, { fontWeight: 900, color: isCurr ? rPd.onPop : isDone ? p.inverse : p.muted, textAlign: 'center', lineHeight: 1.2 })));
+          vEls.push({ type: 'shape', id: `pd-card-${i + 1}`, bounds: [cardX, ry, cardW, rh], style: { fill: isCurr ? rPd.softPop : surf, stroke: isCurr ? rPd.pop : (p.line || '#E2E6EE'), strokeWidth: isCurr ? 2 : 1.5, radius: Math.max(14, theme.radius ?? 14) } });
           if (heads[i]) {
             heads[i].bounds[1] = ry + Math.round((rh - heads[i].bounds[3]) / 2);
             vEls.push({ type: 'shape', id: `pd-vdiv-${i + 1}`, bounds: [cardX + 20 + titleColW + 8, ry + 14, 1, rh - 28], style: { fill: p.line || '#E2E6EE' } });
@@ -961,7 +1018,7 @@ function pageWriter({ page, zones, theme, measurer }) {
         colsPd.forEach(([cx, cw], i) => {
           const isCurr = i === currIdx;
           const barFill = isCurr ? rPd.pop : (i % 2 ? rPd.secondary : solidFill);
-          const barInk = isCurr ? '#FFFFFF' : (i % 2 ? readableInk(p.ink, rPd.secondary, 4.5) : p.inverse);
+          const barInk = isCurr ? rPd.onPop : (i % 2 ? readableInk(p.ink, rPd.secondary, 4.5) : p.inverse);
           stepperEls.push({ type: 'shape', id: `pd-seg-${i + 1}`, ...(i === 0 ? { component: 'periodBand' } : {}), bounds: [cx, y + headH, cw, nodeD], style: { fill: barFill, radius: 10 } });
           stepperEls.push(text(`pd-label-${i + 1}`, pds[i].label || '', [cx + 10, y + headH + 10, cw - 20, 24], theme.font(18, { fontWeight: 700, color: barInk, textAlign: 'center', lineHeight: 1.25 })));
           stepperEls.push({ type: 'shape', id: `pd-card-${i + 1}`, bounds: [cx, cardTop, cw, cardH], style: { fill: surf, stroke: isCurr ? rPd.pop : (p.line || '#E2E6EE'), strokeWidth: isCurr ? 2 : 1.5, radius: Math.max(14, theme.radius ?? 14) } });
@@ -975,13 +1032,13 @@ function pageWriter({ page, zones, theme, measurer }) {
         colsPd.forEach(([cx, cw], i) => {
           const nx = cx + Math.round((cw - nodeD) / 2), ny = y + headH;
           const isDone = i < currIdx, isCurr = i === currIdx;
-          if (isCurr) stepperEls.push({ type: 'shape', id: `pd-halo-${i + 1}`, bounds: [nx - 5, ny - 5, nodeD + 10, nodeD + 10], style: { fill: p.dark ? '#331E18' : lighten(rPd.pop, 0.86), radius: (nodeD + 10) / 2 }, shape: 'ellipse' });
+          if (isCurr) stepperEls.push({ type: 'shape', id: `pd-halo-${i + 1}`, bounds: [nx - 5, ny - 5, nodeD + 10, nodeD + 10], style: { fill: rPd.softPop, radius: (nodeD + 10) / 2 }, shape: 'ellipse' });
           stepperEls.push({ type: 'shape', id: `pd-seg-${i + 1}`, ...(i === 0 ? { component: 'periodBand' } : {}), bounds: [nx, ny, nodeD, nodeD], style: { fill: isCurr ? rPd.pop : isDone ? solidFill : surf, stroke: isCurr ? rPd.pop : isDone ? solidFill : (p.line || '#CBD5E1'), strokeWidth: 2.5, radius: nodeD / 2 }, shape: 'ellipse' });
-          stepperEls.push(text(`pd-num-${i + 1}`, isDone ? '✓' : String(i + 1), [nx, ny + 7, nodeD, 22], theme.font(16, { fontWeight: 900, color: isCurr ? '#FFFFFF' : isDone ? p.inverse : p.muted, textAlign: 'center', lineHeight: 1.2 })));
-          stepperEls.push({ type: 'shape', id: `pd-card-${i + 1}`, bounds: [cx, cardTop, cw, cardH], style: { fill: isCurr ? (p.dark ? '#231D2B' : lighten(rPd.pop, 0.94)) : surf, stroke: isCurr ? rPd.pop : (p.line || '#E2E6EE'), strokeWidth: isCurr ? 2 : 1.5, radius: Math.max(14, theme.radius ?? 14) } });
+          stepperEls.push(text(`pd-num-${i + 1}`, isDone ? '✓' : String(i + 1), [nx, ny + 7, nodeD, 22], theme.font(16, { fontWeight: 900, color: isCurr ? rPd.onPop : isDone ? p.inverse : p.muted, textAlign: 'center', lineHeight: 1.2 })));
+          stepperEls.push({ type: 'shape', id: `pd-card-${i + 1}`, bounds: [cx, cardTop, cw, cardH], style: { fill: isCurr ? rPd.softPop : surf, stroke: isCurr ? rPd.pop : (p.line || '#E2E6EE'), strokeWidth: isCurr ? 2 : 1.5, radius: Math.max(14, theme.radius ?? 14) } });
           const lblW = Math.min(cw - 36, Math.ceil(textWidth(pds[i].label || '', 15)) + 24);
           stepperEls.push({ type: 'shape', id: `pd-pill-${i + 1}`, bounds: [cx + 18, cardTop + 14, lblW, 26], style: { fill: isCurr ? rPd.pop : rPd.band, radius: 13 } });
-          stepperEls.push(text(`pd-label-${i + 1}`, pds[i].label || '', [cx + 18, cardTop + 17, lblW, 20], theme.font(15, { fontWeight: 700, color: isCurr ? '#FFFFFF' : readableInk(solidFill, rPd.band), textAlign: 'center', lineHeight: 1.2 })));
+          stepperEls.push(text(`pd-label-${i + 1}`, pds[i].label || '', [cx + 18, cardTop + 17, lblW, 20], theme.font(15, { fontWeight: 700, color: isCurr ? rPd.onPop : readableInk(solidFill, rPd.band), textAlign: 'center', lineHeight: 1.2 })));
         });
       }
       const lists = colsPd.flatMap(([cx, cw], i) => pointList({ id: `pd-point-${i + 1}`, x: cx + 18, y: cardTop + (isBand ? 18 : 48) + (heads[i] ? heads[i].bounds[3] + 8 : 0), width: cw - 36, points: asList(pds[i].points), size: pointSize, color: p.body || '#475569', theme, lh: 1.44 }));
@@ -1046,10 +1103,11 @@ function pageWriter({ page, zones, theme, measurer }) {
       return { height, elements, frame: `${z}-panel`, module: 'capacityFlow', variant: `${steps.length}-steps${cards ? '-cards' : ''}`, title: roles.sectionTitle.fontSize, ...(cards ? { sizes: sizesOf(parts, stepBindings.flatMap((b) => b.elementIds)) } : {}), reason: '箭头表达先后', bindings: [...stepBindings, ...flowEdgeBindings(fid, `${pid}:${z}`, steps.map((s) => s.id))] };
     }
     if (z === 'photos') {
-      const H = h || 420, cols = across ? singleColumns(page.photos) : photoColumns(page.photos);
+      const H = h || 420, cols = across ? singleColumns(page.photos, H) : photoColumns(page.photos);
       const availW = Math.max(120, w - (cols.length - 1) * 24);
       const rawWeights = cols.map((col) => {
-        const cellH = Math.max(60, Math.floor((H - col.length * CAP - (col.length - 1) * PHOTO_GAP) / col.length));
+        const capSum = colCaptionSum(col);
+        const cellH = Math.max(60, Math.floor((H - capSum - (col.length - 1) * PHOTO_GAP) / col.length));
         const avgR = col.reduce((a, c) => a + Math.max(0.68, c.r), 0) / col.length;
         return Math.max(80, cellH * avgR);
       });
@@ -1057,20 +1115,26 @@ function pageWriter({ page, zones, theme, measurer }) {
       const elements = [], bindings = [];
       let cx = x;
       cols.forEach((col, ci) => {
-        const cellH = Math.floor((H - col.length * CAP - (col.length - 1) * PHOTO_GAP) / col.length);
+        const capSum = colCaptionSum(col);
+        const usableH = Math.max(60 * col.length, H - capSum - (col.length - 1) * PHOTO_GAP);
+        const baseCellH = Math.floor(usableH / col.length);
         const cw = ci === cols.length - 1 ? x + w - cx : Math.round(availW * rawWeights[ci] / weightSum);
+        let cy = y;
         col.forEach((ph, ri) => {
-          const id = `ph${ph.index + 1}`, cy = y + ri * (cellH + CAP + PHOTO_GAP);
+          const id = `ph${ph.index + 1}`;
+          const capH = capHeightOf(ph);
+          const cellH = ri === col.length - 1 ? Math.max(52, y + H - cy - capH) : baseCellH;
           if (isContainPhoto(ph)) {
             const framed = framedContainPhoto({ id, ph, bounds: [cx, cy, cw, cellH], theme });
             elements.push(...framed.elements);
-            if (ph.caption) elements.push(text(`${id}-cap`, ph.caption, [framed.cardBounds[0], cy + cellH + 6, framed.cardBounds[2], 28], theme.roleStyle('caption', { lineHeight: 1.25, textAlign: framed.cardBounds[0] > cx + 8 ? 'center' : 'left' })));
+            if (capH) elements.push(text(`${id}-cap`, ph.caption, [framed.cardBounds[0], cy + cellH + 5, framed.cardBounds[2], 26], theme.roleStyle('caption', { lineHeight: 1.25, textAlign: framed.cardBounds[0] > cx + 8 ? 'center' : 'left' })));
             bindings.push({ ref: `${pid}:photo-${ph.index + 1}`, elementIds: [framed.imageId] });
           } else {
             const g = ph.crop ? { elements: [imageElement({ id: `${id}-img-1`, src: ph.src, bounds: [cx, cy, cw, cellH], fit: 'cover', crop: fitCrop(ph.crop, imageSize(ph.src), cw / cellH, ph.focal), naturalSize: [imageSize(ph.src).width, imageSize(ph.src).height], style: { radius: theme.radius ?? 0 }, ...(ph.caption ? { alt: ph.caption } : {}) })] } : photoGroup({ id, x: cx, y: cy, width: cw, height: cellH, theme, images: [{ src: ph.src, alt: ph.caption || '', ...(ph.focal ? { focal: ph.focal } : {}) }] });
-            elements.push(...g.elements); if (ph.caption) elements.push(text(`${id}-cap`, ph.caption, [cx, cy + cellH + 6, cw, 28], theme.roleStyle('caption', { lineHeight: 1.25 })));
+            elements.push(...g.elements); if (capH) elements.push(text(`${id}-cap`, ph.caption, [cx, cy + cellH + 5, cw, 26], theme.roleStyle('caption', { lineHeight: 1.25 })));
             bindings.push({ ref: `${pid}:photo-${ph.index + 1}`, elementIds: g.elements.filter((e) => e.type === 'image').map((e) => e.id) });
           }
+          cy += cellH + capH + PHOTO_GAP;
         });
         cx += cw + 24;
       });
@@ -1166,9 +1230,9 @@ async function layoutPage({ page, plan, theme, measurer, layout, pageNo, total, 
     if (Array.isArray(row)) { const ws = await bandWidths(row), ms = await inOrder(row, (z, i) => render(z, { x: L, y: pageTop, w: ws[i] })); return { h: Math.max(...ms.map((m) => m.height)), ws }; }
     return { photo: true };
   };
-  // A short text stack beside big landscape photos leaves a tall empty column, so the photos go across the page instead.
+  // A short text stack beside big landscape photos leaves a tall empty column, so the photos go across the page instead (only when >=2 photos).
   const sideAt = rows.findIndex((r) => r.left);
-  if (!layout && sideAt >= 0) {
+  if (!layout && sideAt >= 0 && asList(page.photos).length >= 2) {
     let stack = baseGap * (rows[sideAt].left.length - 1), rest = 0;
     for (const z of rows[sideAt].left) stack += (await render(z, { x: L, y: pageTop, w: Math.round(W * 0.6) })).height;
     for (const [i, r] of rows.entries()) if (i !== sideAt) rest += ((await measureRow(r)).h || 0) + baseGap;
@@ -1215,30 +1279,47 @@ async function layoutPage({ page, plan, theme, measurer, layout, pageNo, total, 
   }
   let naturalUsed = 0;
   const centred = new Set();
-  const place = async (startY, gap, curPhotoRowH = initialPhotoRowH) => {
+  const isStatementZone = (z) => typeof z === 'string' && asList(page.statements).some((st, n) => (st.id || `statement-${n + 1}`) === z);
+  const rowStretchCap = (row, naturalH = 200) => {
+    if (!row || row === 'photos' || (typeof row === 'object' && !Array.isArray(row))) return 0;
+    if (typeof row === 'string') {
+      if (isStatementZone(row)) return 0;
+      if (row === 'metrics') return Math.min(34, Math.round(naturalH * 0.18));
+      if (row === 'items' || row === 'specCard' || row === 'quotes') return Math.min(58, Math.round(naturalH * 0.26));
+      return Math.min(128, Math.round(naturalH * 0.36));
+    }
+    if (Array.isArray(row)) {
+      if (row.every(isStatementZone)) return 0;
+      return Math.min(84, Math.round(naturalH * 0.28));
+    }
+    return 0;
+  };
+  const place = async (startY, gap, curPhotoRowH = initialPhotoRowH, rowExtras = null) => {
     elements.length = 0; for (const k of Object.keys(design)) delete design[k];
-    let y = startY; naturalUsed = gap * Math.max(0, rows.length - 1);
+    let y = startY; naturalUsed = initialGap * Math.max(0, rows.length - 1);
     for (const [ri, row] of rows.entries()) {
       const info = measuredRows[ri];
+      const extraH = rowExtras?.[ri] || 0;
       if (row === 'photos') {
         if (curPhotoRowH < minPhotoH) throw new PageOverflow(`${page.id} 图片区只剩 ${curPhotoRowH}px`);
-        const H = Math.min(curPhotoRowH, naturalPhotoHeight(singleColumns(page.photos), W)), m = await render(row, { x: L, y, w: W, h: H, across: true });
+        const H = Math.min(curPhotoRowH, naturalPhotoHeight(singleColumns(page.photos, curPhotoRowH), W)), m = await render(row, { x: L, y, w: W, h: H, across: true });
         placeModule(m, row, [L, y, W, H]); y += H + gap; naturalUsed += H;
       } else if (typeof row === 'string') {
         // Standalone full-width module rows always span the full content width `W` from left margin `L` to right margin,
         // keeping clean vertical alignment with every full-width card below instead of shrinking into a centred narrow patch.
         const big = !layout && heroFor(row, W);
-        const m = await render(row, { x: L, y, w: W, hero: big });
+        const targetH = extraH > 0 ? info.h + extraH : undefined;
+        const m = await render(row, { x: L, y, w: W, hero: big, ...(targetH ? { h: targetH, stretch: extraH } : {}) });
         placeModule(m, row, [L, y, m.width || W, m.height]); y += m.height + gap; naturalUsed += info.h;
       } else if (Array.isArray(row)) {
-        const h = info.h; let x = L, tallest = h;
+        const h = info.h + extraH; let x = L, tallest = h;
         for (const [i, z] of row.entries()) {
           // A module with much less to say than its neighbour (a one-sentence label beside a row of figures) keeps its own
           // height and sits in the middle of the row; one with nearly as much is drawn as tall as the row (user decision 2026-11-10).
           const own = await render(z, { x, y, w: info.ws[i] });
           const canBento = z === 'metrics' && asList(page.data).length >= 3 && asList(page.data).length <= 5 && h >= 340 && info.ws[i] <= 1180;
           const short = !canBento && own.height < h * EQUAL_HEIGHT_SHARE;
-          const m = short ? await render(z, { x, y: y + Math.round((h - own.height) / 2), w: info.ws[i] }) : await render(z, { x, y, w: info.ws[i], h, rowNatural: info.h, bento: canBento });
+          const m = short ? await render(z, { x, y: y + Math.round((h - own.height) / 2), w: info.ws[i] }) : await render(z, { x, y, w: info.ws[i], h, stretch: extraH, rowNatural: info.h, bento: canBento });
           placeModule(m, z, [x, short ? y + Math.round((h - own.height) / 2) : y, info.ws[i], m.height]); x += info.ws[i] + (info.gap || baseGap); tallest = Math.max(tallest, short ? h : m.height);
         }
         y += tallest + gap; naturalUsed += info.h;
@@ -1272,9 +1353,41 @@ async function layoutPage({ page, plan, theme, measurer, layout, pageNo, total, 
     }
   }
   if (end > BOTTOM) throw new PageOverflow(`${page.id} 超出 ${end - BOTTOM}px`);
-  // A page that does not fill the body sits in the middle of it, with the same space above and below.
+  // Controlled vertical breathing & module stretch so sparse/compact cards do not leave an awkward empty lower half.
+  let rowExtras = null;
+  const rawLeftover = BOTTOM - end;
+  if (rawLeftover >= 48) {
+    const gapSlots = Math.max(0, rows.length - 1);
+    const gapBoost = gapSlots > 0 ? Math.min(16, Math.floor((rawLeftover * 0.22) / gapSlots)) : 0;
+    usedGap += gapBoost;
+    const poolAfterGap = Math.max(0, rawLeftover - gapBoost * gapSlots - 36);
+    const caps = rows.map((r, ri) => rowStretchCap(r, measuredRows[ri]?.h || 0));
+    const capSum = caps.reduce((a, b) => a + b, 0);
+    if (capSum > 0 && poolAfterGap >= 20) {
+      const distribute = Math.min(capSum, Math.round(poolAfterGap * 0.78));
+      rowExtras = caps.map((c) => (c > 0 ? Math.round((distribute * c) / capSum) : 0));
+    }
+    try {
+      const stretchedEnd = await place(pageTop, usedGap, initialPhotoRowH, rowExtras);
+      if (stretchedEnd <= BOTTOM) {
+        end = stretchedEnd;
+      } else {
+        rowExtras = null;
+        usedGap = initialGap;
+        end = await place(pageTop, usedGap, initialPhotoRowH, null);
+      }
+    } catch (errStretch) {
+      if (!cannotFit(errStretch)) throw errStretch;
+      rowExtras = null;
+      usedGap = initialGap;
+      end = await place(pageTop, usedGap, initialPhotoRowH, null);
+    }
+  }
   const leftover = BOTTOM - end;
-  if (leftover >= 16) { start = pageTop + Math.round(leftover / 2); end = await place(start, usedGap, initialPhotoRowH); }
+  if (leftover >= 16) {
+    start = pageTop + Math.round(leftover * 0.42);
+    end = await place(start, usedGap, initialPhotoRowH, rowExtras);
+  }
 
   // Whatever the layout, modules stay inside the body and never overlap.
   const placedBoxes = Object.entries(design).map(([z, { box }]) => ({ z, box }));
@@ -1308,7 +1421,7 @@ async function layoutPage({ page, plan, theme, measurer, layout, pageNo, total, 
       if (act) {
         navTabEls.push({ id: `hdr-nav-act-${si + 1}`, type: 'shape', bounds: [tx, 27, tw, 24], style: { fill: tone, radius: 12 } });
       }
-      navTabEls.push({ id: `hdr-nav-tx-${si + 1}`, type: 'text', text: lbl, bounds: [tx + 4, 30, tw - 8, 18], style: theme.font(13, { fontWeight: act ? 700 : 400, color: act ? (p.inverse || '#FFFFFF') : p.muted, textAlign: 'center', lineHeight: 1.2 }) });
+      navTabEls.push({ id: `hdr-nav-tx-${si + 1}`, type: 'text', text: lbl, bounds: [tx + 4, 30, tw - 8, 18], style: theme.font(13, { fontWeight: act ? 700 : 400, color: act ? (rHdr.onPrimary || p.inverse || '#FFFFFF') : p.muted, textAlign: 'center', lineHeight: 1.2 }) });
       tx += tw + 4;
     });
   }
@@ -1366,68 +1479,138 @@ export function coverComposition(photo, override) {
   const s = imageSize(photo.src), [, , cw, ch] = validImageCrop(photo.crop) ? photo.crop : [0, 0, 1, 1], r = (s.width * cw) / (s.height * ch);
   return r >= COVER_BAND ? 'band' : r >= COVER_COLUMN ? 'window' : 'column';
 }
+
+// High-craft dark-stage executive stat pods for Cover / Section / Closing (replaces jarring white sticky-note cards on deep hero canvases).
+function renderExecutiveDarkPods({ id = 'm', x, y, width, columns, gap = 16, figureSize = 40, heroBg, theme, items, highlightIndex = 0 }) {
+  const p = theme.palette, roles = colorRoles(p);
+  const isLight = Boolean(p.lightHero);
+  const n = items.length;
+  const cols = Math.max(1, columns || n);
+  const rowsCount = Math.ceil(n / cols);
+  const cardW = Math.floor((width - gap * (cols - 1)) / cols);
+  const padX = 24, padTop = 18, padBot = 18;
+  const labelSz = 16, noteSz = 15;
+  const unitSz = Math.max(16, Math.round(figureSize * 0.42));
+  const valLineH = Math.ceil(figureSize * 1.18);
+  const hasAnyNote = items.some((it) => Boolean(it.note));
+  const cardH = padTop + 22 + 8 + valLineH + (hasAnyNote ? 8 + 22 : 0) + padBot;
+  const totalH = rowsCount * cardH + (rowsCount - 1) * gap;
+  const podFill = isLight ? '#FFFFFF' : (p.dark ? '#15233D' : lighten(heroBg, 0.11));
+  const podHiFill = isLight ? (p.highlightBg || '#EFF6FF') : (p.dark ? '#1B2E4F' : lighten(heroBg, 0.16));
+  const podStroke = isLight ? (p.line || '#E2E8F0') : (p.dark ? '#2B426B' : lighten(heroBg, 0.27));
+  const pop = roles.pop || p.pop || '#FA6500';
+  const secTone = isLight
+    ? readableInk(roles.secondaryInk || roles.secondary, podFill, 3.8)
+    : (readableInk(lighten(roles.secondary, 0.28), podFill) === podFill ? '#FDE68A' : lighten(roles.secondary, 0.28));
+  const labelColor = isLight ? (p.body || '#334155') : (p.dark ? '#CBD5E1' : lighten(heroBg, 0.78));
+  const noteColor = isLight ? (p.muted || '#64748B') : (p.dark ? '#94A3B8' : lighten(heroBg, 0.66));
+
+  const elements = [];
+  items.forEach((it, idx) => {
+    const c = idx % cols, r = Math.floor(idx / cols);
+    const cx = x + c * (cardW + gap), cy = y + r * (cardH + gap);
+    const isHi = idx === highlightIndex;
+    const capColor = isHi ? pop : secTone;
+    const innerW = Math.max(48, cardW - padX * 2);
+    elements.push(
+      { id: `${id}-tile-${idx + 1}`, component: idx === 0 ? 'metricTiles' : undefined, type: 'shape', bounds: [cx, cy, cardW, cardH], style: { fill: isHi ? podHiFill : podFill, stroke: isHi ? capColor : podStroke, strokeWidth: isHi ? 1.8 : 1.4, radius: 16 } },
+      { id: `${id}-cap-${idx + 1}`, type: 'shape', bounds: [cx + 20, cy, Math.max(24, cardW - 40), 4], style: { fill: capColor, radius: 2 } },
+      { id: `${id}-label-${idx + 1}`, type: 'text', text: String(it.label || ''), bounds: [cx + padX, cy + padTop, innerW, 22], style: theme.font(labelSz, { fontWeight: 700, color: labelColor, lineHeight: 1.25 }) },
+    );
+    const valStr = String(it.value ?? '');
+    const unitStr = it.unit ? ` ${it.unit}` : '';
+    const valColor = isLight ? (isHi ? pop : (p.ink || '#0F172A')) : (isHi ? '#FFFFFF' : '#F8FAFC');
+    const hiSubColor = isLight ? (p.body || '#334155') : readableInk(secTone, podHiFill, 3.8);
+    const unitColor = isLight ? (isHi ? readableInk(pop, podHiFill, 3.8) : labelColor) : (isHi ? hiSubColor : labelColor);
+    const runs = unitStr
+      ? [
+          { text: valStr, style: { fontSize: figureSize, fontWeight: 900, color: valColor } },
+          { text: unitStr, style: { fontSize: unitSz, fontWeight: 700, color: unitColor } },
+        ]
+      : undefined;
+    elements.push({
+      id: `${id}-value-${idx + 1}`,
+      type: 'text',
+      text: valStr + unitStr,
+      ...(runs ? { runs } : {}),
+      bounds: [cx + padX, cy + padTop + 30, innerW, valLineH],
+      style: theme.font(figureSize, { fontWeight: 900, color: valColor, lineHeight: 1.12 }),
+    });
+    if (it.note) {
+      elements.push({
+        id: `${id}-note-${idx + 1}`,
+        type: 'text',
+        text: String(it.note),
+        bounds: [cx + padX, cy + padTop + 30 + valLineH + 6, innerW, 22],
+        style: theme.font(noteSz, { fontWeight: 500, color: isHi ? hiSubColor : noteColor, lineHeight: 1.25 }),
+      });
+    }
+  });
+  return { elements, height: totalH, valueSize: figureSize };
+}
+
 async function layoutCover({ page, plan, theme, measurer, deckTitle }) {
-  const p = theme.palette, roles = colorRoles(p), fill = p.dark ? p.bg : readableInk(roles.primary, '#FFFFFF'), coverInk = p.dark ? p.ink : p.inverse, photo = asList(page.photos)[0], status = page.keyLine.text, data = asList(page.data);
+  const p = theme.palette, roles = colorRoles(p), isLightHero = Boolean(p.lightHero);
+  const fill = p.dark ? p.bg : isLightHero ? '#F8FAFC' : readableInk(roles.primary, '#FFFFFF');
+  const coverInk = (p.dark || isLightHero) ? (p.ink || '#0F172A') : p.inverse;
+  const photo = asList(page.photos)[0], status = page.keyLine.text, data = asList(page.data);
   if (data.length > 4) throw new Error(`report-deck: ${page.id} 封面最多放 4 个数字`);
   const mode = coverComposition(photo, page.coverLayout), crop = photo && validImageCrop(photo.crop) ? photo.crop : null;
   const size = photo ? imageSize(photo.src) : null, ratio = photo ? (size.width * (crop ? crop[2] : 1)) / (size.height * (crop ? crop[3] : 1)) : 1;
-  const soft = (k) => (p.dark ? roles.primary : (readableInk(lighten(roles.secondary, k), fill) === fill ? '#FFFFFF' : lighten(roles.secondary, k)));
-  const capStyle = theme.font(16, { fontWeight: 400, color: p.dark ? p.muted : soft(0.45), lineHeight: 1.4 }), capH = 26;
-  // Where the words go: the left column beside a window or column photo, the full width above a band, the whole page without a photo.
+  const soft = (k) => (isLightHero ? (p.muted || '#64748B') : p.dark ? roles.primary : (readableInk(lighten(roles.secondary, k), fill) === fill ? '#FFFFFF' : lighten(roles.secondary, k)));
+  const capStyle = theme.font(16, { fontWeight: 400, color: (p.dark || isLightHero) ? (p.muted || '#64748B') : soft(0.45), lineHeight: 1.4 }), capH = 26;
   const containCoverPhoto = Boolean(photo && isContainPhoto(photo));
   const columnW = mode === 'column' ? Math.max(560, Math.min(900, Math.round(1080 * ratio))) : 0;
   const x = 96, w = mode === 'window' ? 760 : mode === 'column' ? 1920 - columnW - 192 : 1728;
-  const name = page.name || deckTitle || '', cap = mode === 'plain' ? 96 : 78;
-  const coverNameStyle = (size, extra = {}) => theme.roleStyle('coverTitle', { fontSize: size, color: coverInk, ...extra });
+  const name = page.name || deckTitle || '', cap = mode === 'plain' ? 98 : 80;
+  const coverNameStyle = (sz, extra = {}) => theme.roleStyle('coverTitle', { fontSize: sz, color: coverInk, ...extra });
   const [nameSize] = await measurer.texts([{ id: 'n', type: 'text', text: name, bounds: [0, 0, 3000, 110], style: coverNameStyle(78) }]);
   let nameFont = Math.min(cap, Math.floor(78 * w / Math.max(1, nameSize.naturalWidth))), nameLines = 1;
-  // A long name takes two lines rather than shrinking below 62px.
   if (nameFont < 62) { nameFont = 66; const [m] = await measurer.texts([{ id: 'n2', type: 'text', text: name, bounds: [0, 0, w, 200], style: coverNameStyle(66, { lineHeight: 1.2 }), lastLine: true }]); nameLines = Math.min(2, m.lines || 2); if ((m.lines || 1) > 2) nameFont = 52; }
-  const statusStyle = theme.font(mode === 'plain' ? 38 : 32, { fontWeight: 700, color: coverInk, lineHeight: 1.45 }), [statusSize] = await measurer.texts([{ id: 's', type: 'text', text: status, bounds: [0, 0, w, 60], style: statusStyle }]);
-  const subStyle = theme.font(mode === 'plain' ? 26 : 23, { fontWeight: 400, color: p.dark ? p.body : soft(0.55), lineHeight: 1.45 }), [subSize] = page.subtitle ? await measurer.texts([{ id: 'u', type: 'text', text: page.subtitle, bounds: [0, 0, w, 60], style: subStyle }]) : [null];
-  const focus = page.focus && status.includes(page.focus) ? page.focus : null, at = focus ? status.indexOf(focus) : -1, pop = p.dark ? roles.primary : soft(0.2);
+  const statusStyle = theme.font(mode === 'plain' ? 40 : 34, { fontWeight: 700, color: coverInk, lineHeight: 1.42 }), [statusSize] = await measurer.texts([{ id: 's', type: 'text', text: status, bounds: [0, 0, w, 60], style: statusStyle }]);
+  const subStyle = theme.font(mode === 'plain' ? 25 : 22, { fontWeight: 400, color: isLightHero ? (p.body || '#334155') : (p.dark ? p.body : soft(0.55)), lineHeight: 1.42 }), [subSize] = page.subtitle ? await measurer.texts([{ id: 'u', type: 'text', text: page.subtitle, bounds: [0, 0, w, 60], style: subStyle }]) : [null];
+  const focus = page.focus && status.includes(page.focus) ? page.focus : null, at = focus ? status.indexOf(focus) : -1, pop = isLightHero ? (roles.pop || p.pop) : (p.dark ? roles.primary : soft(0.2));
   const runs = focus ? [status.slice(0, at) && { text: status.slice(0, at) }, { text: focus, style: { color: pop } }, status.slice(at + focus.length) && { text: status.slice(at + focus.length) }].filter(Boolean) : undefined;
-  // Cover figures hug their content like the figures inside the deck: 1-4 metrics, switching to a neat 2x2 grid beside narrow cover images.
+  const hiIdx = Math.max(0, data.findIndex((d) => d.highlight));
+  // Executive dark-stage stat pods keep status sentence among top two font sizes while looking sleek and integrated.
   const coverTiles = async (y, tight = false) => {
     const items = data.map(coverItem), n = items.length, use2x2 = n === 4 && w < 980, cols = use2x2 ? 2 : n;
-    const gap = tight || use2x2 ? 12 : 16, ls = 18, unitOf = (s) => Math.max(16, Math.round(s * 0.32));
-    const content = (s) => Math.max(...items.map((it) => Math.max(textWidth(it.label || '', ls), textWidth(it.note || '', ls), textWidth(String(it.value), s) + (it.unit ? textWidth(' ' + it.unit, unitOf(s)) : 0))));
-    const widthAt = (s) => cols * (Math.ceil(content(s)) + 68) + gap * (cols - 1);
-    const minFs = use2x2 ? 32 : 36;
-    // The status sentence must stay among the two largest sizes on the cover (key-line-not-prominent), so figures stop at its size.
+    const gap = tight || use2x2 ? 14 : 18, ls = 16, unitOf = (s) => Math.max(16, Math.round(s * 0.42));
+    const content = (s) => Math.max(...items.map((it) => Math.max(textWidth(it.label || '', ls), textWidth(it.note || '', 15), textWidth(String(it.value), s) + (it.unit ? textWidth(' ' + it.unit, unitOf(s)) : 0))));
+    const widthAt = (s) => Math.min(w, Math.max(Math.min(w, cols * 250 + gap * (cols - 1)), cols * (Math.ceil(content(s)) + 56) + gap * (cols - 1)));
+    const minFs = use2x2 ? 30 : 34;
     let fs = use2x2 ? Math.min(statusStyle.fontSize, 36) : statusStyle.fontSize;
-    while (fs > minFs && widthAt(fs) > w) fs -= 4;
-    const common = { id: 'm', x, width: Math.min(w, widthAt(fs)), size: use2x2 ? 34 : 40, columns: cols, gap, highlight: -1, fill: p.surface || '#FFFFFF', theme, items };
+    while (fs > minFs && cols * (Math.ceil(content(fs)) + 56) + gap * (cols - 1) > w) fs -= 2;
     for (; fs > minFs; fs -= 2) {
-      const texts = metricTiles({ ...common, figureSize: fs, y: 0 }).elements.filter((e) => e.type === 'text' && e.text), real = await measurer.texts(texts.map((e) => ({ ...e, bounds: [0, 0, 3000, e.bounds[3]] })));
-      if (texts.every((e, i) => real[i].naturalWidth <= e.bounds[2])) break;
+      const pod = renderExecutiveDarkPods({ id: 'm', x, y: 0, width: widthAt(fs), columns: cols, gap, figureSize: fs, heroBg: fill, theme, items, highlightIndex: hiIdx });
+      const texts = pod.elements.filter((e) => e.type === 'text' && e.text);
+      const real = await measurer.texts(texts.map((e) => ({ ...e, bounds: [0, 0, 3000, e.bounds[3]] })));
+      if (texts.every((e, i) => real[i].naturalWidth <= e.bounds[2] + 2)) break;
     }
-    return metricTiles({ ...common, figureSize: fs, y });
+    return renderExecutiveDarkPods({ id: 'm', x, y, width: widthAt(fs), columns: cols, gap, figureSize: fs, heroBg: fill, theme, items, highlightIndex: hiIdx });
   };
-  let eyebrowH = page.eyebrow ? 64 : 0, subTopGap = 20, statusTopGap = 40, tilesTopGap = 56, tightCover = false;
+  let eyebrowH = page.eyebrow ? 62 : 0, ruleBlockH = 26, subTopGap = 18, statusTopGap = 28, tilesTopGap = 44, tightCover = false;
   let tileH = data.length ? (await coverTiles(0, false)).height : 0;
-  const nameH = Math.ceil(nameFont * (nameLines > 1 ? 1.2 : 1.3) * nameLines), statusH = Math.ceil(statusSize.height), noteH = page.note ? 48 : 0;
+  const nameH = Math.ceil(nameFont * (nameLines > 1 ? 1.2 : 1.28) * nameLines), statusH = Math.ceil(statusSize.height), noteH = page.note ? 48 : 0;
   let subH = subSize ? Math.ceil(subSize.height) + subTopGap : 0;
-  let groupH = eyebrowH + nameH + subH + statusTopGap + statusH + (tileH ? tilesTopGap + tileH : 0);
+  let groupH = eyebrowH + nameH + ruleBlockH + subH + statusTopGap + statusH + (tileH ? tilesTopGap + tileH : 0);
   if ((mode === 'plain' ? Math.round((1080 - groupH - noteH) / 2) : Math.round((1080 - groupH) / 2)) < 72) {
     tightCover = true;
-    eyebrowH = page.eyebrow ? 46 : 0; subTopGap = 12; statusTopGap = 24; tilesTopGap = 28;
+    eyebrowH = page.eyebrow ? 46 : 0; ruleBlockH = 18; subTopGap = 10; statusTopGap = 18; tilesTopGap = 24;
     tileH = data.length ? (await coverTiles(0, true)).height : 0;
     subH = subSize ? Math.ceil(subSize.height) + subTopGap : 0;
-    groupH = eyebrowH + nameH + subH + statusTopGap + statusH + (tileH ? tilesTopGap + tileH : 0);
+    groupH = eyebrowH + nameH + ruleBlockH + subH + statusTopGap + statusH + (tileH ? tilesTopGap + tileH : 0);
   }
-  // The photo frame. A band and a window keep the photo's whole shape (after photo.crop); a column frames it within a mild crop.
   let frame = null, top;
   if (mode === 'band') {
-    let bw = 1728, bh = Math.round(bw / ratio); const room = 1080 - 192 - groupH - 72 - capH - 8;
+    let bw = 1728, bh = Math.round(bw / ratio); const room = 1080 - 192 - groupH - 64 - capH - 8;
     if (bh > room) { bh = Math.max(0, room); bw = Math.round(bh * ratio); }
-    if (bh < 200) return layoutCover({ page: { ...page, coverLayout: 'window' }, plan, theme, measurer, deckTitle });
-    // Words and band are one group, centred on the page, so a low band does not leave a hole in the middle.
-    const together = groupH + 72 + bh + capH + 8; top = Math.max(96, Math.round((1080 - together) / 2));
-    frame = [x + Math.round((1728 - bw) / 2), top + groupH + 72, bw, bh];
+    // If vertical room squeezes a non-panoramic cover photo (< 3:1) narrower than 1180px, switch to bold side-window hero!
+    if (bh < 220 || (bw < 1180 && ratio < 3.0)) return layoutCover({ page: { ...page, coverLayout: 'window' }, plan, theme, measurer, deckTitle });
+    const together = groupH + 64 + bh + capH + 8; top = Math.max(88, Math.round((1080 - together) / 2));
+    frame = [x + Math.round((1728 - bw) / 2), top + groupH + 64, bw, bh];
   } else if (mode === 'window') {
     const fx = x + w + 72, fw = 1920 - fx; let fh = Math.round(fw / ratio);
-    // With a note line at the foot, photo and caption end above it, so the note stays page chrome.
     const tallest = page.note ? 1880 - 1080 - capH : 1080 - 192 - capH; if (fh > tallest) fh = tallest;
     frame = [fx, Math.round((1080 - fh - capH) / 2), fw, fh];
     top = Math.round((1080 - groupH) / 2);
@@ -1435,20 +1618,36 @@ async function layoutCover({ page, plan, theme, measurer, deckTitle }) {
     frame = [1920 - columnW, 0, columnW, 1080];
     top = Math.round((1080 - groupH) / 2);
   } else top = Math.round((1080 - groupH - noteH) / 2);
-  if (top < 72) throw new PageOverflow(`${page.id} 封面文字太多`);
-  const panelW = mode === 'column' && !containCoverPhoto ? 1920 - columnW : 1920, elements = [{ id: 'cover-panel', type: 'shape', bounds: [0, 0, panelW, 1080], style: { fill } }];
+  if (top < 64) throw new PageOverflow(`${page.id} 封面文字太多`);
+  const panelW = mode === 'column' && !containCoverPhoto ? 1920 - columnW : 1920;
+  const orbOuter = isLightHero ? '#EEF2F7' : (p.dark ? '#122038' : lighten(fill, 0.055));
+  const orbInner = isLightHero ? '#E2E8F0' : (p.dark ? '#192B4B' : lighten(fill, 0.105));
+  const elements = [
+    { id: 'cover-panel', type: 'shape', bounds: [0, 0, panelW, 1080], style: { fill } },
+    { id: 'cover-edge-bar', type: 'shape', bounds: [0, 0, 12, 1080], style: { fill: roles.pop || pop } },
+    { id: 'cover-orb-outer', type: 'shape', shape: 'ellipse', bounds: [Math.max(760, panelW - 640), -220, 760, 760], style: { fill: orbOuter, radius: 380 } },
+    { id: 'cover-orb-inner', type: 'shape', shape: 'ellipse', bounds: [Math.max(920, panelW - 450), -90, 460, 460], style: { fill: orbInner, radius: 230 } },
+    { id: 'cover-orb-foot', type: 'shape', shape: 'ellipse', bounds: [-180, 760, 520, 520], style: { fill: orbOuter, radius: 260 } },
+  ];
   let y = top;
   if (page.eyebrow) {
-    const eyW = Math.min(w, Math.ceil(textWidth(page.eyebrow, 16) * 1.18) + 52);
+    const eyW = Math.min(w, Math.ceil(textWidth(page.eyebrow, 16) * 1.18) + 56);
     elements.push(
-      { id: 'cover-eyebrow-bg', type: 'shape', bounds: [x, y, eyW, 34], style: { fill: p.dark ? '#1B2A44' : lighten(fill, 0.12), stroke: p.dark ? p.line : lighten(fill, 0.28), strokeWidth: 1.5, radius: 17 } },
-      { id: 'cover-eyebrow-dot', type: 'shape', bounds: [x + 14, y + 12, 10, 10], style: { fill: roles.pop, radius: 5 }, shape: 'ellipse' },
-      { id: 'cover-eyebrow', type: 'text', text: page.eyebrow, bounds: [x + 32, y + 6, eyW - 42, 24], style: theme.font(16, { fontWeight: 700, color: p.dark ? roles.primary : '#FFFFFF', lineHeight: 1.25 }) }
+      { id: 'cover-eyebrow-bg', type: 'shape', bounds: [x, y, eyW, 36], style: { fill: isLightHero ? '#FFFFFF' : (p.dark ? '#1B2A44' : lighten(fill, 0.12)), stroke: isLightHero ? (p.line || '#E2E8F0') : (p.dark ? p.line : lighten(fill, 0.28)), strokeWidth: 1.5, radius: 18 } },
+      { id: 'cover-eyebrow-dot', type: 'shape', bounds: [x + 15, y + 13, 10, 10], style: { fill: roles.pop, radius: 5 }, shape: 'ellipse' },
+      { id: 'cover-eyebrow', type: 'text', text: page.eyebrow, bounds: [x + 34, y + 7, eyW - 44, 24], style: theme.font(16, { fontWeight: 700, color: (p.dark || isLightHero) ? roles.primary : '#FFFFFF', lineHeight: 1.25 }) }
     );
   }
   y += eyebrowH;
   elements.push({ id: 'cover-name', type: 'text', text: name, bounds: [x, y, w, nameH], style: coverNameStyle(nameFont, { lineHeight: nameLines > 1 ? 1.2 : 1.25 }) });
   y += nameH;
+  // Architectural dual-tone signature rule under the cover display title
+  const ruleY = y + Math.round(ruleBlockH * 0.55);
+  elements.push(
+    { id: 'cover-title-bar', type: 'shape', bounds: [x, ruleY, 96, 6], style: { fill: roles.pop, radius: 3 } },
+    { id: 'cover-title-rule', type: 'shape', bounds: [x + 110, ruleY + 2, Math.min(320, Math.max(120, w - 140)), 2], style: { fill: isLightHero ? (p.line || '#CBD5E1') : (p.dark ? '#2B426B' : lighten(fill, 0.28)) } },
+  );
+  y += ruleBlockH;
   if (subSize) { elements.push({ id: 'cover-subtitle', type: 'text', text: page.subtitle, bounds: [x, y + subTopGap, w, Math.ceil(subSize.height)], style: subStyle }); y += subH; }
   y += statusTopGap;
   elements.push({ id: 'title', type: 'text', text: status, ...(runs ? { runs } : {}), bounds: [x, y, w, statusH], style: statusStyle });
@@ -1459,8 +1658,12 @@ async function layoutCover({ page, plan, theme, measurer, deckTitle }) {
     elements.push(...placed.elements);
     design.metrics = { m: { frame: null, module: 'metricTiles', variant: `${data.length}-results`, title: placed.valueSize, sizes: [...new Set(placed.elements.filter((e) => /^m-value-\d+$/.test(e.id)).flatMap((e) => [e.style?.fontSize, ...(e.runs || []).map((r) => r.style?.fontSize)]).filter(Number.isFinite))], reason: '封面只放最关键的数字', bindings: data.map((d, i) => ({ ref: `${page.id}:data-${i + 1}`, elementIds: [`m-value-${i + 1}`, ...(d.target != null ? [`m-note-${i + 1}`] : [])] })) }, box: [x, y + tilesTopGap, tilesW, placed.height] };
   }
-  // The note sits at the foot: in a band layout at the right end of the caption line, otherwise under the words.
-  if (page.note) elements.push({ id: 'cover-note', type: 'text', text: page.note, bounds: mode === 'band' ? [x + 868, frame[1] + frame[3] + 8, 860, capH] : [x, 1080 - 96 - 28, w, 32], style: mode === 'band' ? { ...capStyle, textAlign: 'right' } : capStyle });
+  if (page.note) {
+    if (mode !== 'band') {
+      elements.push({ id: 'cover-note-rule', type: 'shape', bounds: [x, 1080 - 96 - 42, Math.min(w, 420), 1], style: { fill: isLightHero ? (p.line || '#CBD5E1') : (p.dark ? '#283C5C' : lighten(fill, 0.24)) } });
+    }
+    elements.push({ id: 'cover-note', type: 'text', text: page.note, bounds: mode === 'band' ? [x + 868, frame[1] + frame[3] + 8, 860, capH] : [x, 1080 - 96 - 28, w, 32], style: mode === 'band' ? { ...capStyle, textAlign: 'right' } : capStyle });
+  }
   if (photo) {
     const [fx, fy, fw, fh] = frame, radius = theme.radius ?? 0;
     if (containCoverPhoto) {
@@ -1469,36 +1672,37 @@ async function layoutCover({ page, plan, theme, measurer, deckTitle }) {
         : mode === 'window'
           ? [fx, fy, Math.max(300, fw - 64), fh]
           : [fx, fy, fw, fh];
-      const framed = framedContainPhoto({ id: 'ph1', ph: photo, bounds: box, theme, surfaceFill: p.dark ? '#162238' : '#FFFFFF' });
+      const darkMatFill = isLightHero ? '#FFFFFF' : (p.dark ? '#15233D' : lighten(fill, 0.10));
+      const framed = framedContainPhoto({ id: 'ph1', ph: photo, bounds: box, theme: { ...theme, palette: { ...p, line: isLightHero ? (p.line || '#E2E8F0') : (p.dark ? '#2B426B' : lighten(fill, 0.26)) } }, surfaceFill: darkMatFill });
       elements.push(...framed.elements);
       if (photo.caption) elements.push({ id: 'ph1-caption-1', type: 'text', text: photo.caption, bounds: [framed.cardBounds[0], framed.cardBounds[1] + framed.cardBounds[3] + 8, Math.min(framed.cardBounds[2], 860), capH], style: capStyle });
-      design.photos = { m: { frame: null, module: 'photoGroup', variant: `cover-${mode}-contain`, title: theme.roles.caption.fontSize, reason: '封面截图或海报在精致框内按原比例完整展示', bindings: [{ ref: `${page.id}:photo-1`, elementIds: [framed.imageId] }] }, box: [framed.cardBounds[0], framed.cardBounds[1], framed.cardBounds[2], Math.min(1080 - framed.cardBounds[1], framed.cardBounds[3] + (photo.caption ? capH + 8 : 0))] };
+      design.photos = { m: { frame: null, module: 'photoGroup', variant: `cover-${mode}-contain`, title: theme.roles.caption.fontSize, reason: '封面截图或海报在精致深色画框内按原比例完整展示', bindings: [{ ref: `${page.id}:photo-1`, elementIds: [framed.imageId] }] }, box: [framed.cardBounds[0], framed.cardBounds[1], framed.cardBounds[2], Math.min(1080 - framed.cardBounds[1], framed.cardBounds[3] + (photo.caption ? capH + 8 : 0))] };
     } else {
-      elements.push(imageElement({ id: 'ph1-img-1', src: photo.src, bounds: frame, fit: 'cover', ...(crop || mode !== 'column' ? { crop: fitCrop(crop, size, fw / fh, photo.focal) } : { focal: photo.focal || '50% 40%' }), naturalSize: [size.width, size.height], alt: photo.caption || '', ...(mode === 'band' && radius ? { style: { radius } } : {}) }));
-      // Over a full-height column the caption sits on a dark strip near the foot of the photo, so it reads on any photo.
+      elements.push(imageElement({ id: 'ph1-img-1', src: photo.src, bounds: frame, fit: 'cover', ...(crop || mode !== 'column' ? { crop: fitCrop(crop, size, fw / fh, photo.focal) } : { focal: photo.focal || '50% 40%' }), naturalSize: [size.width, size.height], alt: photo.caption || '', ...(mode !== 'column' ? { style: { radius: Math.max(18, radius) } } : {}) }));
       if (photo.caption && mode === 'column') { const cw = Math.min(fw - 64, Math.ceil(textWidth(photo.caption, 20)) + 32); elements.push({ id: 'ph1-caption-bg', type: 'shape', bounds: [fx + 32, COLUMN_ZONE - 24 - capH - 8, cw, capH + 8], style: { fill: 'rgba(0, 0, 0, 0.5)', radius: 4 } }, { id: 'ph1-caption-1', type: 'text', text: photo.caption, bounds: [fx + 48, COLUMN_ZONE - 24 - capH - 4, cw - 32, capH], style: { ...capStyle, color: '#FFFFFF' } }); }
       else if (photo.caption) elements.push({ id: 'ph1-caption-1', type: 'text', text: photo.caption, bounds: [fx, fy + fh + 8, Math.min(fw, 860), capH], style: capStyle });
       design.photos = { m: { frame: null, module: 'photoGroup', variant: `cover-${mode}`, title: theme.roles.caption.fontSize, reason: { band: '宽图横跨页面下部，完整展示', window: '横图按原比例放在文字旁，出血到右边', column: '竖图占满右侧整列' }[mode], bindings: [{ ref: `${page.id}:photo-1`, elementIds: ['ph1-img-1'] }] }, box: [fx, fy, fw, Math.min(1080 - fy, mode === 'column' ? fh : fh + (photo.caption ? capH + 8 : 0))] };
     }
   }
-  // Beside a full-height column every element must sit in a zone, so the last block of words reaches down over the note.
   if (mode === 'column' && page.note) { const last = design.metrics || design.cover, bottom = 1080 - 96 - 28 + 32; last.box = [x, last.box[1], w, bottom - last.box[1]]; }
   for (const [z, { m, box }] of Object.entries(design)) { plan.visualDecision.zones.find((v) => v.id === z).bounds = box; Object.assign(plan.regions.find((r) => r.zoneId === z), { ...(m.frame ? { frameElementId: m.frame } : { frameElementId: undefined, openGroup: true, padding: 0 }), typography: { title: Math.max(m.title, theme.roles.body.fontSize), body: theme.roles.body.fontSize }, module: { name: m.module, variant: m.variant }, designReference: { source: '原创', principle: m.reason }, representation: m.variant, reason: m.reason, bindings: m.bindings }); }
   plan.typographyRoles = theme.roles;
   const basis = page.keyLine.from || '封面状态句'; if (page.keyLine.source === 'quoted') plan.keyLine.from = basis; else plan.keyLine.support = [basis];
-  Object.assign(plan.visualDecision, { pattern: '封面', focus: { elementId: 'title', ...(focus ? { text: focus } : {}) }, layout: [{ plain: '整页主色，名称、状态句和数字作一组上下居中', band: '名称和状态句在上，宽图横跨页面下部', window: '文字一组在左上下居中，横图按原比例出血到右边', column: '主色块放文字，竖图占满右侧整列' }[mode], data.length && '数字紧跟状态句'].filter(Boolean).join('，') });
+  Object.assign(plan.visualDecision, { pattern: '封面', focus: { elementId: 'title', ...(focus ? { text: focus } : {}) }, layout: [{ plain: '整页高定主色，名称、状态句和暗色流光指标舱上下居中', band: '名称和状态句在上，宽图横跨页面下部', window: '文字一组在左上下居中，横图按原比例出血到右边', column: '主色块放文字，竖图占满右侧整列' }[mode], data.length && '数字紧跟状态句'].filter(Boolean).join('，') });
   plan.composition = { alignments: [], gaps: [] };
   return { slide: { slideId: page.id, mode: 'composition', elements }, modules: Object.fromEntries(Object.entries(design).map(([z, { m }]) => [z, m.frame || m.bindings[0]?.elementIds[0]])) };
 }
 
 async function layoutSection({ page, plan, theme, measurer, sectionNo, pageNo, total, footer }) {
-  const p = theme.palette, roles = colorRoles(p);
-  const heroFill = p.dark ? '#13223B' : readableInk(roles.primary, '#FFFFFF');
-  const canvasBg = p.bg || (p.dark ? '#0B1324' : '#F6F8FC');
+  const p = theme.palette, roles = colorRoles(p), isLightHero = Boolean(p.lightHero);
+  const heroFill = p.dark ? (p.surface || '#131D31') : isLightHero ? '#F1F5F9' : readableInk(roles.primary, '#FFFFFF');
+  const canvasBg = p.bg || (p.dark ? '#0B1324' : isLightHero ? '#FFFFFF' : '#F4F7FB');
   const surf = p.surface || (p.dark ? '#16243D' : '#FFFFFF');
-  const mainInk = '#FFFFFF';
+  const mainInk = isLightHero ? (p.ink || '#0F172A') : '#FFFFFF';
   const pop = roles.pop || p.pop || '#FA6500';
-  const softOnHero = (k) => (readableInk(lighten(roles.secondary, k), heroFill) === heroFill ? '#E2E8F0' : lighten(roles.secondary, k));
+  const softOnHero = (k) => (isLightHero
+    ? (k <= 0.3 ? pop : k <= 0.5 ? (p.body || '#334155') : (p.muted || '#64748B'))
+    : (readableInk(lighten(roles.secondary, k), heroFill) === heroFill ? '#E2E8F0' : lighten(roles.secondary, k)));
   const secNum = String(sectionNo).padStart(2, '0');
   const eyebrow = page.part || page.eyebrow || `PART ${secNum}`;
   const data = asList(page.data).slice(0, 4);
@@ -1514,11 +1718,11 @@ async function layoutSection({ page, plan, theme, measurer, sectionNo, pageNo, t
   const stageTop = 82;
   const stageH = 896;
   const hasRight = items.length > 0 || Boolean(photo);
-  const gapCol = hasRight ? 28 : 0;
-  const heroW = hasRight ? 856 : W;
+  const gapCol = hasRight ? 32 : 0;
+  const heroW = hasRight ? 852 : W;
   const rx = L + heroW + gapCol;
   const rightW = hasRight ? W - heroW - gapCol : 0;
-  const padX = hasRight ? 56 : 84;
+  const padX = hasRight ? 58 : 88;
   const innerHeroW = heroW - padX * 2;
 
   const isShortDisplay = secTitle.replace(/[\s，。：；、,.!?！？·\-—]/g, '').length <= 14 && theme.displayFamily;
@@ -1529,7 +1733,7 @@ async function layoutSection({ page, plan, theme, measurer, sectionNo, pageNo, t
     lineHeight: 1.2,
     ...extra,
   });
-  let titleFont = hasRight ? 62 : 74;
+  let titleFont = hasRight ? 64 : 76;
   let titleWrapW = innerHeroW;
   let [m1] = await measurer.texts([{ id: 'st1', type: 'text', text: secTitle, bounds: [0, 0, titleWrapW, 240], style: titleFontStyle(titleFont), lastLine: true }]);
   let titleLines = m1.lines || 1;
@@ -1538,8 +1742,6 @@ async function layoutSection({ page, plan, theme, measurer, sectionNo, pageNo, t
     [m1] = await measurer.texts([{ id: 'st2', type: 'text', text: secTitle, bounds: [0, 0, titleWrapW, 240], style: titleFontStyle(titleFont), lastLine: true }]);
     titleLines = Math.min(3, m1.lines || 2);
   }
-  // Prevent awkward 1-2 character orphan tails on chapter titles (e.g. "年度统筹与核心业务战 / 役"):
-  // first try stepping down slightly to fit on one crisp line; otherwise narrow wrap width so both lines balance evenly.
   if (titleLines === 2 && (m1.lastLineChars || 99) <= 3) {
     let fitOne = false;
     for (let f = titleFont - 2; f >= (hasRight ? 46 : 54); f -= 2) {
@@ -1566,7 +1768,7 @@ async function layoutSection({ page, plan, theme, measurer, sectionNo, pageNo, t
   const fAt = focusWord ? secTitle.indexOf(focusWord) : -1;
   const titleRuns = focusWord ? [
     secTitle.slice(0, fAt) && { text: secTitle.slice(0, fAt), style: { color: mainInk } },
-    { text: focusWord, style: { color: softOnHero(0.25) } },
+    { text: focusWord, style: { color: p.dark ? roles.primary : softOnHero(0.25) } },
     secTitle.slice(fAt + focusWord.length) && { text: secTitle.slice(fAt + focusWord.length), style: { color: mainInk } },
   ].filter(Boolean) : undefined;
 
@@ -1582,32 +1784,34 @@ async function layoutSection({ page, plan, theme, measurer, sectionNo, pageNo, t
     const cols = tItems.length === 4 && innerHeroW < 980 ? 2 : tItems.length;
     const g = 14;
     let fs = innerHeroW < 980 ? 34 : 40;
-    const common = { id: 'm', x: L + padX, width: innerHeroW, size: 32, columns: cols, gap: g, highlight: -1, fill: surf, theme, items: tItems };
     for (; fs > 24; fs -= 2) {
-      const txts = metricTiles({ ...common, figureSize: fs, y: 0 }).elements.filter((e) => e.type === 'text' && e.text);
+      const pod = renderExecutiveDarkPods({ id: 'm', x: L + padX, y: 0, width: innerHeroW, columns: cols, gap: g, figureSize: fs, heroBg: heroFill, theme, items: tItems, highlightIndex: 0 });
+      const txts = pod.elements.filter((e) => e.type === 'text' && e.text);
       const real = await measurer.texts(txts.map((e) => ({ ...e, bounds: [0, 0, 3000, e.bounds[3]] })));
-      if (txts.every((e, k) => real[k].naturalWidth <= e.bounds[2])) break;
+      if (txts.every((e, k) => real[k].naturalWidth <= e.bounds[2] + 2)) break;
     }
-    return metricTiles({ ...common, figureSize: fs, y: ty });
+    return renderExecutiveDarkPods({ id: 'm', x: L + padX, y: ty, width: innerHeroW, columns: cols, gap: g, figureSize: fs, heroBg: heroFill, theme, items: tItems, highlightIndex: 0 });
   };
   const tileProbeH = data.length ? (await secTiles(0)).height : 0;
   const blockH = 40 + 26 + titleH + 22 + 6 + (leadH ? 24 + leadH : 0) + (subH ? 14 + subH : 0) + (tileProbeH ? 28 + tileProbeH : 0);
   const contentStart = Math.max(stageTop + 68, stageTop + Math.round((stageH - 80 - blockH) / 2));
 
-  const wmColor = lighten(heroFill, 0.13);
+  const wmColor = isLightHero ? '#DDE4EE' : lighten(heroFill, 0.14);
   const elements = [
     { id: 'sec-bg', type: 'shape', bounds: [0, 0, 1920, 1080], style: { fill: canvasBg } },
-    { id: 'sec-panel', type: 'shape', bounds: [L, stageTop, heroW, stageH], style: { fill: heroFill, radius: 28 } },
-    { id: 'sec-orb', type: 'shape', shape: 'ellipse', bounds: [L + heroW - 280, stageTop + 28, 240, 240], style: { fill: lighten(heroFill, 0.07), radius: 120 } },
-    { id: 'sec-watermark', type: 'text', text: secNum, bounds: [L + heroW - 310, stageTop + 42, 256, 176], style: theme.font(164, { fontWeight: 900, color: wmColor, textAlign: 'right', lineHeight: 1.0 }) },
+    { id: 'sec-panel', type: 'shape', bounds: [L, stageTop, heroW, stageH], style: { fill: heroFill, ...(isLightHero ? { stroke: p.line || '#E2E8F0', strokeWidth: 1.5 } : {}), radius: 28 } },
+    { id: 'sec-pillar', type: 'shape', bounds: [L, stageTop + 56, 8, stageH - 112], style: { fill: pop, radius: 4 } },
+    { id: 'sec-orb-outer', type: 'shape', shape: 'ellipse', bounds: [L + heroW - 340, stageTop + 16, 310, 310], style: { fill: isLightHero ? '#E7EDF5' : lighten(heroFill, 0.055), radius: 155 } },
+    { id: 'sec-orb', type: 'shape', shape: 'ellipse', bounds: [L + heroW - 260, stageTop + 46, 210, 210], style: { fill: isLightHero ? '#DDE5F0' : lighten(heroFill, 0.095), radius: 105 } },
+    { id: 'sec-watermark', type: 'text', text: secNum, bounds: [L + heroW - 320, stageTop + 36, 266, 184], style: theme.font(176, { fontWeight: 900, color: wmColor, textAlign: 'right', lineHeight: 1.0 }) },
   ];
 
   let cy = contentStart;
   const eyW = Math.max(132, Math.min(innerHeroW, Math.ceil(textWidth(eyebrow, 16) * 1.15) + 56));
   elements.push(
-    { id: 'sec-ey-bg', type: 'shape', bounds: [L + padX, cy, eyW, 38], style: { fill: lighten(heroFill, 0.12), stroke: lighten(heroFill, 0.28), strokeWidth: 1.5, radius: 19 } },
+    { id: 'sec-ey-bg', type: 'shape', bounds: [L + padX, cy, eyW, 38], style: { fill: isLightHero ? '#FFFFFF' : lighten(heroFill, 0.12), stroke: isLightHero ? (p.line || '#E2E8F0') : lighten(heroFill, 0.28), strokeWidth: 1.5, radius: 19 } },
     { id: 'sec-ey-dot', type: 'shape', bounds: [L + padX + 16, cy + 14, 10, 10], style: { fill: pop, radius: 5 }, shape: 'ellipse' },
-    { id: 'sec-ey-tx', type: 'text', text: eyebrow, bounds: [L + padX + 34, cy + 7, eyW - 44, 24], style: theme.font(16, { fontWeight: 700, color: '#FFFFFF', lineHeight: 1.25 }) },
+    { id: 'sec-ey-tx', type: 'text', text: eyebrow, bounds: [L + padX + 34, cy + 7, eyW - 44, 24], style: theme.font(16, { fontWeight: 700, color: (isLightHero || p.dark) ? roles.primary : '#FFFFFF', lineHeight: 1.25 }) },
   );
   cy += 64;
 
@@ -1620,7 +1824,10 @@ async function layoutSection({ page, plan, theme, measurer, sectionNo, pageNo, t
     style: titleFontStyle(titleFont),
   });
   cy += titleH + 22;
-  elements.push({ id: 'sec-accent-bar', type: 'shape', bounds: [L + padX, cy, 92, 6], style: { fill: pop, radius: 3 } });
+  elements.push(
+    { id: 'sec-accent-bar', type: 'shape', bounds: [L + padX, cy, 96, 6], style: { fill: pop, radius: 3 } },
+    { id: 'sec-accent-rule', type: 'shape', bounds: [L + padX + 108, cy + 2, Math.min(220, innerHeroW - 120), 2], style: { fill: isLightHero ? (p.line || '#CBD5E1') : lighten(heroFill, 0.28) } },
+  );
   cy += 6;
 
   if (secLead) {
@@ -1634,11 +1841,10 @@ async function layoutSection({ page, plan, theme, measurer, sectionNo, pageNo, t
     cy += subH;
   }
 
-  // Subtle chapter anchor footer inside the hero card so the left stage feels balanced and intentional
   const footBarY = stageTop + stageH - 68;
   elements.push(
-    { id: 'sec-hero-div', type: 'shape', bounds: [L + padX, footBarY, innerHeroW, 1], style: { fill: lighten(heroFill, 0.2) } },
-    { id: 'sec-hero-tag', type: 'text', text: items.length ? `本章共包含 ${items.length} 项核心议题` : `CHAPTER ${secNum}`, bounds: [L + padX, footBarY + 18, innerHeroW, 24], style: theme.font(16, { fontWeight: 500, color: softOnHero(0.55), lineHeight: 1.25 }) },
+    { id: 'sec-hero-div', type: 'shape', bounds: [L + padX, footBarY, innerHeroW, 1], style: { fill: isLightHero ? (p.line || '#CBD5E1') : lighten(heroFill, 0.22) } },
+    { id: 'sec-hero-tag', type: 'text', text: items.length ? `CHAPTER ${secNum} · 本章聚焦 ${items.length} 项核心议题` : `CHAPTER ${secNum}`, bounds: [L + padX, footBarY + 18, innerHeroW, 24], style: theme.font(16, { fontWeight: 500, color: softOnHero(0.55), lineHeight: 1.25 }) },
   );
 
   const design = {
@@ -1667,35 +1873,50 @@ async function layoutSection({ page, plan, theme, measurer, sectionNo, pageNo, t
 
   let itemsBottom = stageTop;
   if (items.length) {
-    const itemsTop = stageTop;
     const availRightH = photo ? Math.round(stageH * 0.54) : stageH;
     const cardGap = items.length >= 4 ? 16 : 20;
     const cardFill = surf;
-    const cardStroke = p.line || (p.dark ? '#283C5C' : '#E2E8F0');
-    const iTitleStyle = theme.font(items.length >= 4 ? 22 : 25, { fontWeight: 700, color: p.ink || '#0F172A', lineHeight: 1.3 });
-    const iDetailStyle = theme.font(items.length >= 4 ? 17 : 18, { fontWeight: 400, color: p.body || '#475569', lineHeight: 1.42 });
-    const badgeSize = items.length >= 4 ? 44 : 50;
-    const textXOff = 30 + badgeSize + 20;
-    const textW = rightW - textXOff - 56;
+    const cardStroke = p.line || (p.dark ? '#283C5C' : '#DCE4F0');
+    const iTitleStyle = theme.font(items.length >= 4 ? 24 : 26, { fontWeight: 700, color: p.ink || '#0F172A', lineHeight: 1.3 });
+    const iDetailStyle = theme.font(items.length >= 4 ? 19 : 21, { fontWeight: 400, color: p.body || '#475569', lineHeight: 1.42 });
+    const badgeSize = items.length >= 4 ? 46 : 52;
+    const textXOff = 28 + badgeSize + 20;
+    const textW = rightW - textXOff - 54;
     const tProbes = items.map((it, k) => ({ id: `sit-${k}`, type: 'text', text: it.title || '', bounds: [0, 0, textW, 60], style: iTitleStyle }));
     const dProbes = items.map((it, k) => (it.detail ? { id: `sid-${k}`, type: 'text', text: it.detail, bounds: [0, 0, textW, 80], style: iDetailStyle } : null));
     const allM = await measurer.texts([...tProbes, ...dProbes.filter(Boolean)]);
     const mMap = new Map(allM.map((m) => [m.id, Math.ceil(m.height)]));
-    const evenCardH = Math.floor((availRightH - cardGap * (items.length - 1)) / items.length);
+    const maxContentH = Math.max(...items.map((it, k) => mMap.get(`sit-${k}`) + (it.detail ? 8 + mMap.get(`sid-${k}`) : 0)));
+    const rawEvenH = Math.floor((availRightH - cardGap * (items.length - 1)) / items.length);
+    // Cap individual agenda card height so 1-3 items never balloon into giant 438px empty white boxes!
+    const maxCardCap = photo ? 172 : (items.length <= 2 ? 176 : items.length === 3 ? 186 : 200);
+    const cardH = Math.min(rawEvenH, Math.max(112, Math.max(maxContentH + 50, Math.min(maxCardCap, rawEvenH))));
+    const stackH = cardH * items.length + cardGap * (items.length - 1);
+    const showAgendaHead = !photo && availRightH - stackH >= 64;
+    const headBlockH = showAgendaHead ? 42 : 0;
+    const itemsTop = photo ? stageTop : stageTop + Math.max(0, Math.round((availRightH - (stackH + headBlockH)) / 2)) + headBlockH;
+    if (showAgendaHead) {
+      const hy = itemsTop - headBlockH;
+      elements.push(
+        { id: 'sec-agenda-dot', type: 'shape', shape: 'ellipse', bounds: [rx + 4, hy + 9, 8, 8], style: { fill: pop, radius: 4 } },
+        { id: 'sec-agenda-lbl', type: 'text', text: `SECTION ${secNum} · 本章导览`, bounds: [rx + 20, hy + 2, 320, 24], style: theme.font(15, { fontWeight: 700, color: p.muted || '#64748B', letterSpacing: 0.8, lineHeight: 1.25 }) },
+        { id: 'sec-agenda-line', type: 'shape', bounds: [rx + 230, hy + 13, Math.max(80, rightW - 230), 1], style: { fill: cardStroke } },
+      );
+    }
     let iy = itemsTop;
     const itemBindings = [];
     items.forEach((it, k) => {
-      const ch = k === items.length - 1 && !photo ? stageTop + stageH - iy : evenCardH;
+      const ch = cardH;
       const tH = mMap.get(`sit-${k}`), dH = it.detail ? mMap.get(`sid-${k}`) : 0;
       const contentH = tH + (dH ? 8 + dH : 0);
       const tTop = iy + Math.max(12, Math.round((ch - contentH) / 2));
       const isFirst = k === 0;
       const barColor = isFirst ? pop : (k % 2 ? roles.secondary : heroFill);
       const badgeBg = isFirst ? pop : (roles.band || '#EEF2FF');
-      const badgeInk = isFirst ? '#FFFFFF' : readableInk(heroFill, badgeBg);
+      const badgeInk = isFirst ? roles.onPop : readableInk(heroFill, badgeBg);
       elements.push(
-        { id: `sec-card-${k + 1}`, type: 'shape', bounds: [rx, iy, rightW, ch], style: { fill: cardFill, stroke: isFirst ? pop : cardStroke, strokeWidth: isFirst ? 2 : 1.5, radius: 22 } },
-        { id: `sec-bar-${k + 1}`, type: 'shape', bounds: [rx, iy + 22, 6, Math.max(24, ch - 44)], style: { fill: barColor, radius: 3 } },
+        { id: `sec-card-${k + 1}`, type: 'shape', bounds: [rx, iy, rightW, ch], style: { fill: cardFill, stroke: isFirst ? pop : cardStroke, strokeWidth: isFirst ? 2 : 1.5, radius: 20 } },
+        { id: `sec-bar-${k + 1}`, type: 'shape', bounds: [rx, iy + 20, 6, Math.max(24, ch - 40)], style: { fill: barColor, radius: 3 } },
         { id: `sec-num-bg-${k + 1}`, type: 'shape', bounds: [rx + 28, iy + Math.round((ch - badgeSize) / 2), badgeSize, badgeSize], style: { fill: badgeBg, radius: 14 } },
         { id: `sec-num-${k + 1}`, type: 'text', text: String(k + 1).padStart(2, '0'), bounds: [rx + 28, iy + Math.round((ch - badgeSize) / 2) + Math.round((badgeSize - 22) / 2), badgeSize, 22], style: theme.font(17, { fontWeight: 900, color: badgeInk, textAlign: 'center', lineHeight: 1.2 }) },
         { id: `sec-item-title-${k + 1}`, type: 'text', text: it.title || '', bounds: [rx + textXOff, tTop, textW, tH], style: iTitleStyle },
@@ -1711,7 +1932,7 @@ async function layoutSection({ page, plan, theme, measurer, sectionNo, pageNo, t
     });
     itemsBottom = iy - cardGap;
     design.items = {
-      m: { frame: null, module: 'numberedList', variant: `${items.length}-agenda-cards`, title: iTitleStyle.fontSize, reason: '右侧等高悬浮议题卡清晰呈现本章节结构脉络', bindings: itemBindings },
+      m: { frame: null, module: 'numberedList', variant: `${items.length}-agenda-cards`, title: iTitleStyle.fontSize, reason: '右侧紧凑黄金比例议题卡清晰呈现本章节结构脉络', bindings: itemBindings },
       box: [rx, itemsTop, rightW, itemsBottom - itemsTop],
     };
   }
@@ -1722,7 +1943,7 @@ async function layoutSection({ page, plan, theme, measurer, sectionNo, pageNo, t
     const capH = photo.caption ? 32 : 0;
     const imgH = phH - capH;
     if (isContainPhoto(photo)) {
-      const framed = framedContainPhoto({ id: 'ph1', ph: photo, bounds: [rx, py, rightW, imgH], theme, surfaceFill: p.dark ? '#162238' : '#FFFFFF' });
+      const framed = framedContainPhoto({ id: 'ph1', ph: photo, bounds: [rx, py, rightW, imgH], theme, surfaceFill: p.dark ? '#162238' : (p.pale || '#EFF4FA') });
       elements.push(...framed.elements);
       if (photo.caption) elements.push({ id: 'ph1-caption-1', type: 'text', text: photo.caption, bounds: [framed.cardBounds[0], py + imgH + 6, framed.cardBounds[2], 24], style: theme.font(15, { color: p.muted || '#64748B', lineHeight: 1.25 }) });
       design.photos = { m: { frame: null, module: 'photoGroup', variant: 'section-contain', title: 15, reason: '章节配图完整装框展示', bindings: [{ ref: `${page.id}:photo-1`, elementIds: [framed.imageId] }] }, box: [framed.cardBounds[0], py, framed.cardBounds[2], phH] };
@@ -1745,15 +1966,16 @@ async function layoutSection({ page, plan, theme, measurer, sectionNo, pageNo, t
     if (rg) Object.assign(rg, { frameElementId: undefined, openGroup: true, padding: 0, typography: { title: Math.max(m.title, theme.roles.body.fontSize), body: theme.roles.body.fontSize }, module: { name: m.module, variant: m.variant }, designReference: { source: '原创', principle: m.reason }, representation: m.variant, reason: m.reason, bindings: m.bindings });
   }
   plan.typographyRoles = theme.roles;
-  Object.assign(plan.visualDecision, { pattern: '章节页', focus: { elementId: 'title', ...(focusWord ? { text: focusWord } : {}) }, layout: hasRight ? '左舱主色标题导语，右侧等高议题卡片导览' : '旗舰圆角主舱居中呈现章节标题与导引句' });
+  Object.assign(plan.visualDecision, { pattern: '章节页', focus: { elementId: 'title', ...(focusWord ? { text: focusWord } : {}) }, layout: hasRight ? '左舱主色标题导语，右侧紧凑黄金比例议题卡片导览' : '旗舰圆角主舱居中呈现章节标题与导引句' });
   plan.composition = { alignments: [], gaps: [] };
   return { slide: { slideId: page.id, mode: 'composition', elements }, modules: Object.fromEntries(Object.entries(design).map(([z, { m }]) => [z, m.bindings[0]?.elementIds[0]])) };
 }
 
 async function layoutClosing({ page, plan, theme, measurer, deckTitle, pageNo, total, footer }) {
-  const p = theme.palette, roles = colorRoles(p), fill = p.dark ? p.bg : readableInk(roles.primary, '#FFFFFF');
-  const mainInk = p.dark ? p.ink : p.inverse, pop = roles.pop || p.pop || '#FA6500';
-  const soft = (k) => (p.dark ? p.body : (readableInk(lighten(roles.secondary, k), fill) === fill ? '#E2E8F0' : lighten(roles.secondary, k)));
+  const p = theme.palette, roles = colorRoles(p), isLightHero = Boolean(p.lightHero);
+  const fill = p.dark ? p.bg : isLightHero ? '#F8FAFC' : readableInk(roles.primary, '#FFFFFF');
+  const mainInk = (p.dark || isLightHero) ? (p.ink || '#0F172A') : p.inverse, pop = roles.pop || p.pop || '#FA6500';
+  const soft = (k) => (isLightHero ? (k <= 0.35 ? (p.body || '#334155') : (p.muted || '#64748B')) : p.dark ? p.body : (readableInk(lighten(roles.secondary, k), fill) === fill ? '#E2E8F0' : lighten(roles.secondary, k)));
   const eyebrow = page.eyebrow || '总结展望 · 致谢';
   const data = asList(page.data).slice(0, 4);
   const items = asList(page.items).slice(0, 4);
@@ -1789,67 +2011,76 @@ async function layoutClosing({ page, plan, theme, measurer, deckTitle, pageNo, t
   const fAt = focusWord ? clTitle.indexOf(focusWord) : -1;
   const titleRuns = focusWord ? [
     clTitle.slice(0, fAt) && { text: clTitle.slice(0, fAt), style: { color: mainInk } },
-    { text: focusWord, style: { color: p.dark ? roles.primary : soft(0.25) } },
+    { text: focusWord, style: { color: isLightHero ? pop : p.dark ? roles.primary : soft(0.25) } },
     clTitle.slice(fAt + focusWord.length) && { text: clTitle.slice(fAt + focusWord.length), style: { color: mainInk } },
   ].filter(Boolean) : undefined;
 
-  const subStyle = theme.font(26, { fontWeight: 700, color: p.dark ? p.body : soft(0.3), lineHeight: 1.4 });
-  const extraStyle = theme.font(20, { fontWeight: 400, color: p.dark ? p.muted : soft(0.55), lineHeight: 1.4 });
+  const subStyle = theme.font(26, { fontWeight: 700, color: isLightHero ? (p.body || '#334155') : (p.dark ? p.body : soft(0.3)), lineHeight: 1.4 });
+  const extraStyle = theme.font(20, { fontWeight: 400, color: isLightHero ? (p.muted || '#64748B') : (p.dark ? p.muted : soft(0.55)), lineHeight: 1.4 });
   const subM = clSub ? (await measurer.texts([{ id: 'cs1', type: 'text', text: clSub, bounds: [0, 0, mainW, 140], style: subStyle }]))[0] : null;
   const extM = subExtra ? (await measurer.texts([{ id: 'cs2', type: 'text', text: subExtra, bounds: [0, 0, mainW, 120], style: extraStyle }]))[0] : null;
   const subH = subM ? Math.ceil(subM.height) : 0;
   const extH = extM ? Math.ceil(extM.height) : 0;
 
+  const hiIdx = Math.max(0, data.findIndex((d) => d.highlight));
   const clTiles = async (ty) => {
     const tItems = data.map(coverItem);
     const cols = tItems.length === 4 && mainW < 1180 ? 2 : tItems.length;
-    const g = 14;
-    let fs = items.length ? 34 : 40;
-    const common = { id: 'm', x: L, width: mainW, size: items.length ? 32 : 36, columns: cols, gap: g, highlight: -1, fill: p.surface || '#FFFFFF', theme, items: tItems };
+    const g = 16;
+    const podRowW = Math.min(mainW, cols * 480 + g * Math.max(0, cols - 1));
+    let fs = items.length ? 36 : 42;
     for (; fs > 26; fs -= 2) {
-      const txts = metricTiles({ ...common, figureSize: fs, y: 0 }).elements.filter((e) => e.type === 'text' && e.text);
+      const pod = renderExecutiveDarkPods({ id: 'm', x: L, y: 0, width: podRowW, columns: cols, gap: g, figureSize: fs, heroBg: fill, theme, items: tItems, highlightIndex: hiIdx });
+      const txts = pod.elements.filter((e) => e.type === 'text' && e.text);
       const real = await measurer.texts(txts.map((e) => ({ ...e, bounds: [0, 0, 3000, e.bounds[3]] })));
-      if (txts.every((e, k) => real[k].naturalWidth <= e.bounds[2])) break;
+      if (txts.every((e, k) => real[k].naturalWidth <= e.bounds[2] + 2)) break;
     }
-    return metricTiles({ ...common, figureSize: fs, y: ty });
+    return { ...renderExecutiveDarkPods({ id: 'm', x: L, y: ty, width: podRowW, columns: cols, gap: g, figureSize: fs, heroBg: fill, theme, items: tItems, highlightIndex: hiIdx }), rowW: podRowW };
   };
   const tileH = data.length ? (await clTiles(0)).height : 0;
 
   let itemsH = 0, itemMeta = null;
   if (items.length) {
-    const gap = 16, n = items.length, cw = Math.floor((mainW - gap * (n - 1)) / n), pad = 20, tw = cw - pad * 2;
-    const itTitleStyle = theme.font(21, { fontWeight: 700, color: p.ink, lineHeight: 1.3 });
-    const itDetailStyle = theme.font(17, { fontWeight: 400, color: p.body || '#334155', lineHeight: 1.42 });
+    const gap = 16, n = items.length;
+    const itemsRowW = Math.min(mainW, n * 580 + gap * Math.max(0, n - 1));
+    const cw = Math.floor((itemsRowW - gap * (n - 1)) / n), pad = 22, tw = cw - pad * 2;
+    const itTitleStyle = theme.font(24, { fontWeight: 700, color: isLightHero ? (p.ink || '#0F172A') : '#FFFFFF', lineHeight: 1.3 });
+    const itDetailStyle = theme.font(20, { fontWeight: 400, color: isLightHero ? (p.body || '#334155') : (p.dark ? '#CBD5E1' : lighten(fill, 0.78)), lineHeight: 1.42 });
     const probes = items.flatMap((it, k) => [{ id: `ct-${k}`, type: 'text', text: it.title || '', bounds: [0, 0, tw, 80], style: itTitleStyle }, ...(it.detail ? [{ id: `cd-${k}`, type: 'text', text: it.detail, bounds: [0, 0, tw, 120], style: itDetailStyle }] : [])]);
     const res = new Map((await measurer.texts(probes)).map((m) => [m.id, Math.ceil(m.height)]));
     const tHMax = Math.max(...items.map((_, k) => res.get(`ct-${k}`)));
     const dHMax = Math.max(0, ...items.map((it, k) => (it.detail ? res.get(`cd-${k}`) : 0)));
-    itemsH = 6 + pad + 28 + 10 + tHMax + (dHMax ? 8 + dHMax : 0) + pad;
-    itemMeta = { gap, cw, pad, tw, tHMax, dHMax, res, itTitleStyle, itDetailStyle };
+    itemsH = 6 + pad + 28 + 12 + tHMax + (dHMax ? 8 + dHMax : 0) + pad;
+    itemMeta = { gap, cw, pad, tw, tHMax, dHMax, res, itTitleStyle, itDetailStyle, itemsRowW };
   }
 
   const noteText = page.note || '';
   const noteH = noteText ? 48 : 0;
   const headGroupH = 44 + 20 + titleH + 18 + 6 + (subH ? 22 + subH : 0) + (extH ? 12 + extH : 0);
   const fullGroupH = headGroupH + (tileH ? 28 + tileH : 0) + (itemsH ? 24 + itemsH : 0);
-  const top = Math.max(88, Math.round((980 - noteH - fullGroupH) / 2));
+  const top = Math.max(84, Math.round((980 - noteH - fullGroupH) / 2));
 
   const elements = [
     { id: 'cl-panel', type: 'shape', bounds: [0, 0, 1920, 1080], style: { fill } },
-    { id: 'cl-orb', type: 'shape', shape: 'ellipse', bounds: [1520, -180, 560, 560], style: { fill: p.dark ? '#172640' : lighten(fill, 0.06), radius: 280 } },
+    { id: 'cl-edge-bar', type: 'shape', bounds: [0, 0, 12, 1080], style: { fill: pop } },
+    { id: 'cl-orb-outer', type: 'shape', shape: 'ellipse', bounds: [1380, -240, 740, 740], style: { fill: isLightHero ? '#EEF2F7' : (p.dark ? '#13213A' : lighten(fill, 0.055)), radius: 370 } },
+    { id: 'cl-orb', type: 'shape', shape: 'ellipse', bounds: [1540, -110, 460, 460], style: { fill: isLightHero ? '#E2E8F0' : (p.dark ? '#1A2D4E' : lighten(fill, 0.105)), radius: 230 } },
   ];
 
   let cy = top;
   const eyW = Math.max(120, Math.min(mainW, Math.ceil(textWidth(eyebrow, 16) * 1.15) + 52));
   elements.push(
-    { id: 'cl-ey-bg', type: 'shape', bounds: [L, cy, eyW, 34], style: { fill: p.dark ? '#1B2A44' : lighten(fill, 0.12), stroke: p.dark ? p.line : lighten(fill, 0.28), strokeWidth: 1.5, radius: 17 } },
-    { id: 'cl-ey-dot', type: 'shape', bounds: [L + 14, cy + 12, 10, 10], style: { fill: pop, radius: 5 }, shape: 'ellipse' },
-    { id: 'cl-ey-tx', type: 'text', text: eyebrow, bounds: [L + 32, cy + 5, eyW - 42, 24], style: theme.font(16, { fontWeight: 700, color: p.dark ? roles.primary : '#FFFFFF', lineHeight: 1.25 }) },
+    { id: 'cl-ey-bg', type: 'shape', bounds: [L, cy, eyW, 36], style: { fill: isLightHero ? '#FFFFFF' : (p.dark ? '#1B2A44' : lighten(fill, 0.12)), stroke: isLightHero ? (p.line || '#E2E8F0') : (p.dark ? p.line : lighten(fill, 0.28)), strokeWidth: 1.5, radius: 18 } },
+    { id: 'cl-ey-dot', type: 'shape', bounds: [L + 15, cy + 13, 10, 10], style: { fill: pop, radius: 5 }, shape: 'ellipse' },
+    { id: 'cl-ey-tx', type: 'text', text: eyebrow, bounds: [L + 34, cy + 6, eyW - 44, 24], style: theme.font(16, { fontWeight: 700, color: (isLightHero || p.dark) ? roles.primary : '#FFFFFF', lineHeight: 1.25 }) },
   );
-  cy += 54;
+  cy += 56;
   elements.push({ id: titleIsMain ? 'title' : 'cl-name', type: 'text', text: clTitle, ...(titleRuns ? { runs: titleRuns } : {}), bounds: [L, cy, mainW, titleH], style: titleStyle(titleFont) });
   cy += titleH + 18;
-  elements.push({ id: 'cl-accent-bar', type: 'shape', bounds: [L, cy, 96, 6], style: { fill: pop, radius: 3 } });
+  elements.push(
+    { id: 'cl-accent-bar', type: 'shape', bounds: [L, cy, 96, 6], style: { fill: pop, radius: 3 } },
+    { id: 'cl-accent-rule', type: 'shape', bounds: [L + 110, cy + 2, Math.min(280, mainW - 140), 2], style: { fill: isLightHero ? (p.line || '#CBD5E1') : (p.dark ? '#2B426B' : lighten(fill, 0.28)) } },
+  );
   cy += 6;
   if (clSub) {
     cy += 22;
@@ -1891,28 +2122,32 @@ async function layoutClosing({ page, plan, theme, measurer, deckTitle, pageNo, t
   if (items.length && itemMeta) {
     cy += 24;
     const { gap, cw, pad, tw, tHMax, res, itTitleStyle, itDetailStyle } = itemMeta;
-    const surf = p.surface || '#FFFFFF';
+    const podFill = isLightHero ? '#FFFFFF' : (p.dark ? '#15233D' : lighten(fill, 0.105));
+    const podHiFill = isLightHero ? (p.highlightBg || '#EFF6FF') : (p.dark ? '#1B2E4F' : lighten(fill, 0.15));
+    const podStroke = isLightHero ? (p.line || '#E2E8F0') : (p.dark ? '#2B426B' : lighten(fill, 0.26));
+    const secCap = isLightHero ? readableInk(roles.secondaryInk || roles.secondary, podFill, 3.8) : soft(0.28);
     const cardBindings = [];
     items.forEach((it, k) => {
       const cx = L + k * (cw + gap);
-      const capFill = k === 0 ? pop : (k % 2 ? roles.secondary : roles.primary);
+      const isFirst = k === 0;
+      const capFill = isFirst ? pop : secCap;
       elements.push(
-        { id: `cl-card-${k + 1}`, type: 'shape', bounds: [cx, cy, cw, itemsH], style: { fill: surf, stroke: p.dark ? p.line : '#E2E8F0', strokeWidth: 1.5, radius: 14 } },
+        { id: `cl-card-${k + 1}`, type: 'shape', bounds: [cx, cy, cw, itemsH], style: { fill: isFirst ? podHiFill : podFill, stroke: isFirst ? pop : podStroke, strokeWidth: isFirst ? 1.8 : 1.4, radius: 16 } },
         { id: `cl-cap-${k + 1}`, type: 'shape', bounds: [cx + 18, cy, cw - 36, 4], style: { fill: capFill, radius: 2 } },
-        { id: `cl-pill-${k + 1}`, type: 'shape', bounds: [cx + pad, cy + 6 + pad, 44, 26], style: { fill: k === 0 ? pop : roles.band, radius: 13 } },
-        { id: `cl-num-${k + 1}`, type: 'text', text: String(k + 1).padStart(2, '0'), bounds: [cx + pad, cy + 6 + pad + 4, 44, 18], style: theme.font(14, { fontWeight: 800, color: k === 0 ? '#FFFFFF' : readableInk(roles.primary, roles.band), textAlign: 'center', lineHeight: 1.2 }) },
-        { id: `cl-it-title-${k + 1}`, type: 'text', text: it.title || '', bounds: [cx + pad, cy + 6 + pad + 26 + 10, tw, tHMax], style: itTitleStyle },
+        { id: `cl-pill-${k + 1}`, type: 'shape', bounds: [cx + pad, cy + 6 + pad, 46, 26], style: { fill: isFirst ? pop : (isLightHero ? (roles.band || '#F1F5F9') : (p.dark ? '#23385E' : lighten(fill, 0.22))), radius: 13 } },
+        { id: `cl-num-${k + 1}`, type: 'text', text: String(k + 1).padStart(2, '0'), bounds: [cx + pad, cy + 6 + pad + 4, 46, 18], style: theme.font(14, { fontWeight: 800, color: isFirst ? roles.onPop : (isLightHero ? roles.primary : '#FFFFFF'), textAlign: 'center', lineHeight: 1.2 }) },
+        { id: `cl-it-title-${k + 1}`, type: 'text', text: it.title || '', bounds: [cx + pad, cy + 6 + pad + 26 + 12, tw, tHMax], style: itTitleStyle },
       );
       const eIds = [`cl-it-title-${k + 1}`];
       if (it.detail) {
         const dh = res.get(`cd-${k}`);
-        elements.push({ id: `cl-it-detail-${k + 1}`, type: 'text', text: it.detail, bounds: [cx + pad, cy + 6 + pad + 26 + 10 + tHMax + 8, tw, dh], style: itDetailStyle });
+        elements.push({ id: `cl-it-detail-${k + 1}`, type: 'text', text: it.detail, bounds: [cx + pad, cy + 6 + pad + 26 + 12 + tHMax + 8, tw, dh], style: itDetailStyle });
         eIds.push(`cl-it-detail-${k + 1}`);
       }
       cardBindings.push({ ref: `${page.id}:item-${k + 1}`, elementIds: eIds });
     });
     design.items = {
-      m: { frame: null, module: 'actionCards', variant: `${items.length}-commitments`, title: itTitleStyle.fontSize, reason: '收尾承诺与下一步抓手卡列', bindings: cardBindings },
+      m: { frame: null, module: 'actionCards', variant: `${items.length}-commitments`, title: itTitleStyle.fontSize, reason: '收尾承诺与下一步抓手高定深色流光舱', bindings: cardBindings },
       box: [L, cy, mainW, itemsH],
     };
   }
@@ -1920,7 +2155,8 @@ async function layoutClosing({ page, plan, theme, measurer, deckTitle, pageNo, t
   if (photo) {
     const py = 140, capH = photo.caption ? 34 : 0, phH = 800 - capH;
     if (isContainPhoto(photo)) {
-      const framed = framedContainPhoto({ id: 'ph1', ph: photo, bounds: [rx, py, rw, phH], theme, surfaceFill: p.dark ? '#162238' : '#FFFFFF' });
+      const darkMatFill = isLightHero ? '#FFFFFF' : (p.dark ? '#15233D' : lighten(fill, 0.10));
+      const framed = framedContainPhoto({ id: 'ph1', ph: photo, bounds: [rx, py, rw, phH], theme: { ...theme, palette: { ...p, line: isLightHero ? (p.line || '#E2E8F0') : (p.dark ? '#2B426B' : lighten(fill, 0.26)) } }, surfaceFill: darkMatFill });
       elements.push(...framed.elements);
       if (photo.caption) elements.push({ id: 'ph1-caption-1', type: 'text', text: photo.caption, bounds: [framed.cardBounds[0], py + phH + 6, framed.cardBounds[2], 26], style: theme.font(16, { color: soft(0.45), lineHeight: 1.25 }) });
       design.photos = { m: { frame: null, module: 'photoGroup', variant: 'closing-contain', title: 16, reason: '收尾配图按原比例完整展示', bindings: [{ ref: `${page.id}:photo-1`, elementIds: [framed.imageId] }] }, box: [framed.cardBounds[0], py, framed.cardBounds[2], phH + capH] };
@@ -1935,7 +2171,7 @@ async function layoutClosing({ page, plan, theme, measurer, deckTitle, pageNo, t
   if (noteText) {
     elements.push({ id: 'cl-note', type: 'text', text: noteText, bounds: [L, 948, mainW, 32], style: theme.font(20, { fontWeight: 400, color: soft(0.45), lineHeight: 1.3 }) });
   }
-  elements.push({ id: 'ftr-rule', type: 'shape', bounds: [L, 1006, W, 1], style: { fill: p.dark ? p.line : lighten(fill, 0.22) } });
+  elements.push({ id: 'ftr-rule', type: 'shape', bounds: [L, 1006, W, 1], style: { fill: isLightHero ? (p.line || '#CBD5E1') : (p.dark ? p.line : lighten(fill, 0.22)) } });
   if (footer) elements.push({ id: 'src', type: 'text', text: footer, bounds: [L, 1020, 1200, 26], style: theme.font(15, { color: soft(0.55), lineHeight: 1.3 }) });
   elements.push({ id: 'num', type: 'text', text: `${String(pageNo).padStart(2, '0')} / ${String(total).padStart(2, '0')}`, bounds: [L + W - 160, 1020, 160, 26], style: theme.font(15, { fontWeight: 700, color: soft(0.55), textAlign: 'right', lineHeight: 1.3 }) });
 
@@ -2048,20 +2284,27 @@ export async function balanceLineBreaks(slides, measurer) {
   return fixed;
 }
 
-export async function composeReportDeck({ outline, deck, palette = 'blue-gold', measurer, footer: rawFooter, layouts = {}, header = 'tag', baseDir = process.cwd(), fontFamily, displayFamily, withVariants = true }) {
+export async function composeReportDeck({ outline, deck, palette = 'blue-gold', measurer, footer: rawFooter, layouts = {}, header = 'tag', baseDir = '', fontFamily, displayFamily, withVariants = true, deckContext = null }) {
+  const effectiveBaseDir = baseDir || (typeof process !== 'undefined' && typeof process.cwd === 'function' ? process.cwd() : '');
   const footer = rawFooter && String(rawFooter).replace(/(定稿|终稿|初稿|修订)版?/g, '').replace(/\s*·\s*[^·]*规范\s*$/, '').replace(/[_\s]+/g, ' ').replace(/^[\s·\-]+|[\s·\-]+$/g, '').trim();
   const resolved = typeof palette === 'string' ? reportPalette(palette) : palette, plans = deck.contentPlan.slides;
   const fontOpts = { ...(fontFamily ? { fontFamily } : {}), ...(displayFamily ? { displayFamily } : {}) };
   const compact = { ...createTheme({ palette: resolved, roles: REPORT_ROLES_COMPACT, ...fontOpts }), compact: true }, dense = createTheme({ palette: resolved, roles: REPORT_ROLES, ...fontOpts }), comfy = createTheme({ palette: resolved, roles: REPORT_ROLES_COMFY, ...fontOpts }), roomy = createTheme({ palette: resolved, roles: REPORT_ROLES_ROOMY, ...fontOpts }), large = createTheme({ palette: resolved, roles: REPORT_ROLES_LARGE, ...fontOpts }), hero = createTheme({ palette: resolved, roles: REPORT_ROLES_HERO, ...fontOpts }), themes = { compact, dense, comfy, roomy, large, hero };
   const slides = [], anchors = {}, scales = {}, sparse = [], loose = [], narrow = [], focusGuessed = [], rearranged = [], variantMeta = [];
   let lastForm = null, lastItems = null, lastShape = null; const forms = [], varied = [];
-  const absolute = (raw) => (raw.photos ? { ...raw, photos: raw.photos.map((ph) => ({ ...ph, src: path.resolve(baseDir, ph.src) })) } : raw);
+  const absolute = (raw) => (raw.photos ? { ...raw, photos: raw.photos.map((ph) => ({ ...ph, src: resolvePhotoSrc(effectiveBaseDir, ph.src) })) } : raw);
   // Pages are numbered by their place in the deck, as the editor, the PDF and the user's own outline count them
   // ("第 2 页"): a cover is page 1 and only hides its number.
-  const numbered = outline.pages.length;
+  const numbered = deckContext?.total || outline.pages.length;
   // Auto-derive top Segmented Section Tabs (PILL-02) when >=2 section slides exist or outline.sections is set.
-  const derivedSections = Array.isArray(outline.sections) && outline.sections.length >= 2
-    ? outline.sections.map((s) => String(s).slice(0, 8))
+  const rawSections = Array.isArray(deckContext?.sections) && deckContext.sections.length >= 2
+    ? deckContext.sections
+    : (Array.isArray(outline.sections) && outline.sections.length >= 2 ? outline.sections : null);
+  const derivedSections = rawSections
+    ? rawSections.map((s) => {
+        const str = String(s).trim();
+        return /^\d{2}\s+/.test(str) ? str.slice(0, 12) : str.slice(0, 8);
+      })
     : outline.pages
         .filter((p) => p.role === 'section')
         .map((p, idx) => {
@@ -2075,13 +2318,13 @@ export async function composeReportDeck({ outline, deck, palette = 'blue-gold', 
     if (!['cover', 'section', 'closing'].includes(raw.role)) {
       page.figureForm = figureForm(page, lastForm); page.itemForm = itemForm(page, lastItems);
       if (enableNavTabs) {
-        const activeIndex = raw.sectionIndex != null ? Number(raw.sectionIndex) : Math.max(0, sectionCount - 1);
+        const activeIndex = raw.sectionIndex != null ? Number(raw.sectionIndex) : (deckContext?.sectionIndex != null ? Number(deckContext.sectionIndex) : Math.max(0, sectionCount - 1));
         page._navTabs = { sections: derivedSections, activeIndex };
       }
     }
-    const thisPage = i + 1;
+    const thisPage = deckContext?.pageNo || (i + 1);
     if (page.role === 'cover') { const made = await layoutCover({ page, plan, theme: dense, measurer, deckTitle: outline.title }); slides.push(made.slide); anchors[plan.slideId] = made.modules; scales[plan.slideId] = 'cover'; continue; }
-    if (page.role === 'section') { sectionCount++; const made = await layoutSection({ page, plan, theme: dense, measurer, sectionNo: sectionCount, pageNo: thisPage, total: numbered, footer }); slides.push(made.slide); anchors[plan.slideId] = made.modules; scales[plan.slideId] = 'section'; continue; }
+    if (page.role === 'section') { const curSecNo = deckContext?.sectionNo || (sectionCount + 1); sectionCount++; const made = await layoutSection({ page, plan, theme: dense, measurer, sectionNo: curSecNo, pageNo: thisPage, total: numbered, footer }); slides.push(made.slide); anchors[plan.slideId] = made.modules; scales[plan.slideId] = 'section'; continue; }
     if (page.role === 'closing') { const made = await layoutClosing({ page, plan, theme: dense, measurer, deckTitle: outline.title, pageNo: thisPage, total: numbered, footer }); slides.push(made.slide); anchors[plan.slideId] = made.modules; scales[plan.slideId] = 'closing'; continue; }
     let chosen = layouts[plan.slideId];
     let mirror = false;
@@ -2184,38 +2427,83 @@ export async function composeReportDeck({ outline, deck, palette = 'blue-gold', 
   deck.slides = slides;
   const rewrapped = await balanceLineBreaks(slides, measurer);
 
-  // Build 3-4 genuinely distinct, 100% zero-content-loss, zero-overflow layout variants per content slide
-  // directly through layoutPage + scaleUp so the right-hand "当前页版式 · 一键切换" panel works on EVERY slide.
+  // Build 4-5 genuinely distinct, 100% zero-content-loss, zero-overflow layout variants per content slide
+  // directly through layoutPage + scaleUp so the right-hand "当前页版式 · 一键切换" panel works on EVERY slide,
+  // including a Dark Executive Spotlight stage variant to break whole-deck white-background monotony.
   if (withVariants) {
+    const rBase = colorRoles(resolved);
+    const darkBg = resolved.dark ? (resolved.bg || '#0B1120') : '#0C1526';
+    const darkSurf = resolved.dark ? (resolved.surface || '#131D31') : '#15233D';
+    const brightPrimary = resolved.dark
+      ? rBase.primary
+      : (readableInk(lighten(rBase.primary, 0.42), darkBg) === darkBg ? '#60A5FA' : lighten(rBase.primary, 0.42));
+    const brightSec = resolved.dark
+      ? rBase.secondary
+      : (readableInk(lighten(rBase.secondary, 0.25), darkBg) === darkBg ? '#FBBF24' : lighten(rBase.secondary, 0.25));
+    const darkStagePalette = {
+      ...resolved,
+      dark: true,
+      lightHero: false,
+      bg: darkBg,
+      surface: darkSurf,
+      pale: resolved.dark ? (resolved.pale || '#18243A') : '#111D33',
+      band: resolved.dark ? (resolved.band || '#1A2740') : '#1B2E4E',
+      highlightBg: resolved.dark ? (resolved.highlightBg || '#282524') : '#1E293B',
+      ink: resolved.dark ? (resolved.ink || '#F8FAFC') : '#F8FAFC',
+      body: resolved.dark ? (resolved.body || '#CBD5E1') : '#CBD5E1',
+      muted: resolved.dark ? (resolved.muted || '#94A3B8') : '#94A3B8',
+      line: resolved.dark ? (resolved.line || '#283E66') : '#283E66',
+      inverse: resolved.dark ? (resolved.inverse || resolved.onSolid || '#0B1120') : '#FFFFFF',
+      onSolid: resolved.dark ? (resolved.onSolid || resolved.inverse || '#0B1120') : '#FFFFFF',
+      primary: brightPrimary,
+      accent: brightPrimary,
+      secondary: brightSec,
+      pop: rBase.pop || resolved.pop || '#FA6500',
+    };
+    const darkCompact = { ...createTheme({ palette: darkStagePalette, roles: REPORT_ROLES_COMPACT, ...fontOpts }), compact: true };
+    const darkDense = createTheme({ palette: darkStagePalette, roles: REPORT_ROLES, ...fontOpts });
+    const darkThemes = {
+      compact: darkCompact,
+      dense: darkDense,
+      comfy: createTheme({ palette: darkStagePalette, roles: REPORT_ROLES_COMFY, ...fontOpts }),
+      roomy: createTheme({ palette: darkStagePalette, roles: REPORT_ROLES_ROOMY, ...fontOpts }),
+      large: createTheme({ palette: darkStagePalette, roles: REPORT_ROLES_LARGE, ...fontOpts }),
+      hero: createTheme({ palette: darkStagePalette, roles: REPORT_ROLES_HERO, ...fontOpts }),
+    };
+
     const fingerprintOf = (els) => els
       .filter((e) => (e.type === 'shape' || e.type === 'vector' || e.type === 'line') && !/^(hdr-rule|hdr-progress|ftr-)/.test(e.id || '') && Array.isArray(e.bounds))
       .map((e) => `${e.type}:${e.id}:${e.bounds.map((v) => Math.round(v / 24)).join(',')}:${e.style?.fill || ''}:${e.style?.strokeDash || ''}`)
       .sort()
       .join('|');
-    const tryVariant = async ({ meta, id, name, tag, preview, pagePatch = {}, layoutOverride = meta.layout, mirrorOverride = meta.mirror, headerOverride = header }) => {
+    const tryVariant = async ({ meta, id, name, tag, preview, pagePatch = {}, layoutOverride = meta.layout, mirrorOverride = meta.mirror, headerOverride = header, darkStage = false }) => {
       const candPage = { ...meta.page, ...pagePatch };
       const candPlan = structuredClone(meta.plan);
+      const tPool = darkStage ? darkThemes : themes;
       const run = (th) => layoutPage({ page: candPage, plan: candPlan, theme: th, measurer, layout: layoutOverride, pageNo: meta.pageNo, total: numbered, footer, header: headerOverride, mirror: mirrorOverride });
       try {
         let cur, sc = 'dense';
         try {
-          cur = await run(dense);
+          cur = await run(tPool.dense);
         } catch (err1) {
           if (!cannotFit(err1)) throw err1;
-          cur = await run(compact);
+          cur = await run(tPool.compact);
           sc = 'compact';
         }
         if (sc === 'dense') {
           for (const [tName, below] of [['comfy', SCALE_UP_BELOW], ['roomy', SCALE_UP_BELOW], ['large', SCALE_UP_BELOW], ['hero', 0.62]]) {
             if (cur.fill >= below) break;
             let nxt;
-            try { nxt = await run(themes[tName]); } catch (err) { if (!cannotFit(err)) throw err; }
-            if (!nxt || nxt.fill > MAX_FILL) { cur = await run(themes[sc]); break; }
+            try { nxt = await run(tPool[tName]); } catch (err) { if (!cannotFit(err)) throw err; }
+            if (!nxt || nxt.fill > MAX_FILL) { cur = await run(tPool[sc]); break; }
             cur = nxt; sc = tName;
           }
         }
         await balanceLineBreaks([cur.slide], measurer);
-        return { id, name, tag, preview, elements: cur.slide.elements };
+        const els = darkStage && !resolved.dark
+          ? [{ id: 'dark-stage-bg', type: 'shape', bounds: [0, 0, 1920, 1080], style: { fill: darkBg } }, ...cur.slide.elements]
+          : cur.slide.elements;
+        return { id, name, tag, preview, elements: els };
       } catch (err) {
         if (!cannotFit(err)) throw err;
         return null;
@@ -2408,8 +2696,8 @@ export async function composeReportDeck({ outline, deck, palette = 'blue-gold', 
         seen.add(fp);
         variants.push(built);
       }
-      slide.layoutVariants = variants;
       slide.activeLayoutId = 'classic';
+      slide.layoutVariants = variants;
     }
   }
 
@@ -2458,6 +2746,6 @@ export function draftDeckClaims({ deck, outline, palette = 'blue-gold', projectI
     'scenario#图片': photo ? ok('照片按版面画框后裁切填满，说明紧靠对应照片', [photo]) : skip('材料没有照片'),
     'scenario#加分做法': motif ? ok((has(/^hdr-tag$/) ? '页头标签与进度线' : '页头进度线') + '作全稿母题', [motif]) : skip('本稿没有全稿母题'),
   };
-  deck.contentPlan.ruleChecklist = { scenario: 'management-report', items: rulesProvider() === 'original' ? original : bundled };
+  deck.contentPlan.ruleChecklist = { scenario: 'management-report', items: activeRulesProvider() === 'original' ? original : bundled };
   return deck.contentPlan.ruleChecklist;
 }

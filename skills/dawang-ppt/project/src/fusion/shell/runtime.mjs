@@ -27,8 +27,11 @@ export function mountDeckRuntime({ onOrderChange, onDuplicateSlide, status = () 
 
   // Scale: fits viewport by default, or follows user manual zoom (50%–200%).
   function fitScale() {
-    const box = viewport.getBoundingClientRect(), pad = presenting ? 0 : 56, pager = presenting ? 0 : 72;
-    return Math.max(0.1, Math.min((box.width - pad) / 1920, (box.height - pad - pager) / 1080));
+    const box = viewport.getBoundingClientRect();
+    const w = presenting && box.width < 10 ? window.innerWidth : box.width;
+    const h = presenting && box.height < 10 ? window.innerHeight : box.height;
+    const pad = presenting ? 0 : 56, pager = presenting ? 0 : 72;
+    return Math.max(0.1, Math.min((w - pad) / 1920, (h - pad - pager) / 1080));
   }
   function fit() {
     const scale = presenting || customZoom === null ? fitScale() : customZoom;
@@ -64,6 +67,9 @@ export function mountDeckRuntime({ onOrderChange, onDuplicateSlide, status = () 
     window.__currentSlideIndex = visible().indexOf(section);
     const all = slides(), n = all.indexOf(section) + 1;
     $('deck-page') && ($('deck-page').textContent = `${n} / ${all.length}`);
+    const vis = visible(), vn = vis.indexOf(section);
+    const pPage = $('deck-present-page');
+    if (pPage) pPage.textContent = vn >= 0 ? `${vn + 1} / ${vis.length}` : `${n} / ${all.length}`;
     for (const item of list?.children || []) item.classList.toggle('active', item.dataset.slideId === section.dataset.slideId);
     list?.querySelector('.active')?.scrollIntoView({ block: 'nearest' });
     dispatchEvent(new CustomEvent('deck-slide-change', { detail: { slideId: section.dataset.slideId } }));
@@ -192,32 +198,69 @@ export function mountDeckRuntime({ onOrderChange, onDuplicateSlide, status = () 
     if ((ev.metaKey || ev.ctrlKey) && !ev.altKey && (key === '=' || key === '+') && !typing(ev.target)) { ev.preventDefault(); stepZoom(0.1); return; }
     if ((ev.metaKey || ev.ctrlKey) && !ev.altKey && key === '-' && !typing(ev.target)) { ev.preventDefault(); stepZoom(-0.1); return; }
     if (ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.altKey || typing(ev.target)) return;
-    if (['ArrowRight', 'ArrowDown', 'PageDown', ' '].includes(ev.key)) { ev.preventDefault(); step(1); }
-    else if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(ev.key)) { ev.preventDefault(); step(-1); }
+    if (['ArrowRight', 'ArrowDown', 'PageDown', ' '].includes(ev.key) || (presenting && ev.key === 'Enter')) { ev.preventDefault(); step(1); }
+    else if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(ev.key) || (presenting && ev.key === 'Backspace')) { ev.preventDefault(); step(-1); }
     else if (ev.key === 'Home') { ev.preventDefault(); show(presenting ? visible()[0] : slides()[0]); }
     else if (ev.key === 'End') { ev.preventDefault(); const v = presenting ? visible() : slides(); show(v[v.length - 1]); }
     else if (ev.key === 'Escape' && presenting) exitPresent();
   });
   $('deck-pager')?.addEventListener('click', (ev) => { const b = ev.target.closest('[data-step]'); if (b) step(Number(b.dataset.step)); });
 
-  // Presenting.
+  // Presenting + floating auto-hide HUD.
+  let presentHud = $('deck-present-hud');
+  if (!presentHud) {
+    presentHud = document.createElement('div');
+    presentHud.id = 'deck-present-hud';
+    presentHud.setAttribute('aria-label', '放映控制条');
+    presentHud.innerHTML = '<button type="button" data-pstep="-1" title="上一页（←）" aria-label="上一页">‹</button><span id="deck-present-page" class="present-page"></span><button type="button" data-pstep="1" title="下一页（→ / 空格）" aria-label="下一页">›</button><span class="present-sep" aria-hidden="true"></span><button type="button" data-paction="exit" title="退出放映（Esc）">退出放映</button>';
+    document.body.append(presentHud);
+  }
+  let hudTimer = null, hudHover = false;
+  function revealHud() {
+    if (!presenting || !presentHud) return;
+    presentHud.classList.remove('is-idle');
+    clearTimeout(hudTimer);
+    if (!hudHover) hudTimer = setTimeout(() => { if (presenting && !hudHover) presentHud.classList.add('is-idle'); }, 2200);
+  }
+  presentHud.addEventListener('mouseenter', () => { hudHover = true; clearTimeout(hudTimer); presentHud.classList.remove('is-idle'); });
+  presentHud.addEventListener('mouseleave', () => { hudHover = false; revealHud(); });
+  presentHud.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    const stepBtn = ev.target.closest('[data-pstep]');
+    if (stepBtn) { step(Number(stepBtn.dataset.pstep)); revealHud(); return; }
+    if (ev.target.closest('[data-paction="exit"]')) exitPresent();
+  });
+  document.addEventListener('mousemove', () => { if (presenting) revealHud(); }, { passive: true });
+
   function present() {
     presenting = true; document.body.classList.add('deck-presenting'); document.body.classList.remove('deck-editing');
     document.activeElement?.blur?.(); initEditable();
     document.documentElement.requestFullscreen?.().catch(() => {});
     if (active?.dataset.skipped === 'true') go(0, { force: true }); else show(active, { force: true });
     fit();
+    requestAnimationFrame(fit);
+    setTimeout(fit, 120);
+    revealHud();
   }
   function exitPresent() {
-    presenting = false; document.body.classList.remove('deck-presenting'); document.body.classList.add('deck-editing');
+    presenting = false; clearTimeout(hudTimer);
+    document.body.classList.remove('deck-presenting'); document.body.classList.add('deck-editing');
+    presentHud?.classList.remove('is-idle');
     if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
     initEditable(); fit();
+    requestAnimationFrame(fit);
   }
-  document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && presenting) exitPresent(); });
+  document.addEventListener('fullscreenchange', () => {
+    if (document.fullscreenElement && presenting) { fit(); requestAnimationFrame(fit); }
+    else if (!document.fullscreenElement && presenting) exitPresent();
+  });
   $('deck-present')?.addEventListener('click', present);
   window.__enterPresentMode = present;
   window.__exitPresentMode = exitPresent;
-  deck.addEventListener('click', (ev) => { if (presenting) step(ev.clientX < innerWidth / 3 ? -1 : 1); });
+  viewport?.addEventListener('click', (ev) => {
+    if (!presenting || ev.target.closest?.('#deck-present-hud')) return;
+    step(ev.clientX < innerWidth / 3 ? -1 : 1);
+  });
 
   // Export menu: each item calls the editor's export function and reports failures.
   const menu = $('deck-export-menu'), main = $('deck-export-main');
