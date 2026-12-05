@@ -6,6 +6,7 @@ import { recommendSemanticUpgrades, switchMetricComponent, switchNarrativeCompon
 const asList = (v) => (Array.isArray(v) ? v : []);
 const NUM_PREFIX_RE = /^(?:0\d+\s+|\d{1,2}\s*[.、)\]:：]\s*|[一二三四五六七八九十]+\s*[、.．)\]]\s*|[①②③④⑤⑥⑦⑧⑨⑩]\s*)/;
 const GEOMETRY_LOCK_RE = /(?:左[一二三两123]右[一二三两123]|画[一两三123]?个?(?:圆环|框|图标|色块)|分两栏放|摆成\d+宫格|左上角放|右下角放|顶部放.*底部放)/;
+const PRIVACY_IMAGE_RE = /签收单|签收表|订单截图|身份证|通讯录|花名册|手机号|银行卡|收货人/i;
 const KEY_NUMBER_RE = /[+\-]?\d+(?:\.\d+)?\s*(?:%|％|万元|亿元|万|亿|单|个|家|张|份|人次|倍)/g;
 const KEY_FOCUS_RE = /[+\-]?\d+(?:\.\d+)?\s*(?:%|％|万元|亿元|万|亿|单|个|家|张|份|人次|倍)/;
 
@@ -75,6 +76,13 @@ function resolvePhotoEntry(ph, imgById, pageId, pageNo, warnings, resolvedPhotos
           message: `第 ${pageNo} 页 (${pageId}) 引用了历史参考 PPT 的旧图 ${rec.id} (${rec.rel})，请确认是否误用历史素材（如确需使用可改对象格式并加 allowHistory: true）`,
         });
       }
+      if (rec.privacyRisk || PRIVACY_IMAGE_RE.test(String(rec.rel || ''))) {
+        warnings.push({
+          page: pageId,
+          code: 'privacy-image-used',
+          message: `第 ${pageNo} 页 (${pageId}) 引用了疑似含签收/订单/个人隐私信息的图片 ${rec.id} (${rec.rel})，默认请勿上屏（如已脱敏可改对象格式并加 allowPrivacy: true）`,
+        });
+      }
       return {
         src: rec.path,
         ...(rec.recommendedFocal && rec.ratio < 0.85 ? { focal: rec.recommendedFocal } : {}),
@@ -105,12 +113,20 @@ function resolvePhotoEntry(ph, imgById, pageId, pageNo, warnings, resolvedPhotos
           message: `第 ${pageNo} 页 (${pageId}) 引用了历史参考 PPT 的旧图 ${rec.id} (${rec.rel})，请确认是否误用历史素材`,
         });
       }
+      if ((rec.privacyRisk || PRIVACY_IMAGE_RE.test(String(rec.rel || ''))) && !out.allowPrivacy) {
+        warnings.push({
+          page: pageId,
+          code: 'privacy-image-used',
+          message: `第 ${pageNo} 页 (${pageId}) 引用了疑似含签收/订单/个人隐私信息的图片 ${rec.id} (${rec.rel})，默认请勿上屏（如已脱敏可加 allowPrivacy: true）`,
+        });
+      }
     } else {
       warnings.push({ page: pageId, code: 'missing-image-id', message: `第 ${pageNo} 页 (${pageId}) 图片短 ID 未找到: ${refId}` });
     }
     delete out.id;
   }
   delete out.allowHistory;
+  delete out.allowPrivacy;
   return out;
 }
 
@@ -677,6 +693,20 @@ export function normalizeAndLintOutline(rawOutline, { pack = null, packFile = nu
         message: health.suggestion,
       });
     }
+    const copyLocked = ['layout-only', 'locked-copy'].includes(String(outline.copyMode || page.copyMode || '').trim());
+    if (!copyLocked && !['cover', 'section', 'closing'].includes(page.role || 'summary')) {
+      const stList = asList(page.statements);
+      const hasBottomSummary = stList.some((st) => st?.tone === 'judgment' || st?.place === 'bottom');
+      const itemList = asList(page.items);
+      const thinItemCards = itemList.length >= 2 && itemList.every((it) => String(it?.detail || '').trim().length < 18);
+      if (!hasBottomSummary && (health.loadScore < 55 || thinItemCards)) {
+        warnings.push({
+          page: pid,
+          code: 'enrichment-opportunity',
+          message: `第 ${pageNo} 页 (${pid}) ${thinItemCards ? '矩形框/卡片内说明偏短且缺少页底收束条' : '内容偏轻且缺少页底收束条'}，可在保持基础内容不变的前提下，按需额外补充 statements[tone="judgment"] 或框内修饰说明（仅改排版/文案不变请忽略或设 copyMode: "layout-only"）`,
+        });
+      }
+    }
     if (page.role === 'section' && Array.isArray(page.data) && page.data.length >= 2) {
       warnings.push({
         page: pid,
@@ -709,6 +739,7 @@ export function normalizeAndLintOutline(rawOutline, { pack = null, packFile = nu
       readerTask: finalPage.readerTask,
       evidenceReason: finalPage.evidenceReason,
       selectionNote: finalPage.selectionNote,
+      enrichmentNote: finalPage.enrichmentNote,
       ...finalHealth,
       recommendedUpgrades,
     });
@@ -777,6 +808,7 @@ export function renderOutlinePlanMarkdown(outline, report) {
     `# 大纲预检与排版映射方案：${outline.title || '工作汇报'}`,
     '',
     `- **听众与用途**：${outline.audience || "未注明"} · ${outline.goal || "未注明"}`,
+    ...(outline.copyMode ? [`- **文案边界**：\`${outline.copyMode}\`（${outline.copyMode === 'layout-only' || outline.copyMode === 'locked-copy' ? '保留原文不变，不做增量修饰' : '基础内容不变，按需增量修饰'}）`] : []),
     `- **周期**：${outline.period || '未指定'} · **默认配色**：\`${outline.palette || 'blue-gold'}\` · **总页数**：${outline.pages.length} 页`,
     `- **节奏配比**：封面 ${coverN} 页 · 章节过渡 ${secN} 页 · 核心论证 ${contentN} 页 · 收尾 ${closeN} 页`,
     `- **短 ID 绑定**：已自动解析图片 ${report.resolvedPhotosCount} 处、表格 ${report.resolvedTablesCount} 张 · **自动清洗**：${report.autoFixes.length} 项`,
@@ -803,6 +835,11 @@ export function renderOutlinePlanMarkdown(outline, report) {
   const choices = pages.filter(p => p.selectionNote);
   if (choices.length) {
     lines.push('', '## 有争议材料的去向', '', ...choices.map(p => `- P${p.pageNo} · ${p.selectionNote}`));
+  }
+
+  const enrichments = pages.filter(p => p.enrichmentNote);
+  if (enrichments.length) {
+    lines.push('', '## 增量修饰说明（基础内容未改）', '', ...enrichments.map(p => `- P${p.pageNo} · ${p.enrichmentNote}`));
   }
 
   if (report.warnings.length) {

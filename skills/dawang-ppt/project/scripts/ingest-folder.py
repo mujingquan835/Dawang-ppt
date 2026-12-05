@@ -35,6 +35,7 @@ DRAFT_RE = re.compile(r"粗版|草稿|初稿|draft|v0", re.I)
 ORAL_RE = re.compile(r"口述|要求|说明|指令|备注|prompt", re.I)
 SCREENSHOT_RE = re.compile(r"截图|screen|shot|后台|看板|表格|ui|dashboard|chart|数据图|系统|页面|网页|企微|群聊", re.I)
 POSTER_RE = re.compile(r"海报|长图|战报|易拉宝|展架|kv|poster|banner|flyer|竖版图", re.I)
+PRIVACY_RISK_RE = re.compile(r"签收单|签收表|订单截图|身份证|通讯录|花名册|手机号|银行卡|收货人", re.I)
 DIRECTIVE_RE = re.compile(
     r"不放进|不上屏|不进\s*PPT|别放|不要放|删掉|去掉|剔除|仅供内部|制作说明|内部参考|待确认|TODO|重点突出|强调|口径以|保留.*风格|参考.*结构",
     re.I,
@@ -95,6 +96,26 @@ def safe_stem(name: str) -> str:
 
 def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def extract_exif_captured_at(im: Image.Image) -> str | None:
+    try:
+        exif = im.getexif()
+        if not exif:
+            return None
+        raw = exif.get(36867) or exif.get(306)
+        if not raw:
+            sub = exif.get_ifd(0x8769) if hasattr(exif, "get_ifd") else None
+            if sub:
+                raw = sub.get(36867) or sub.get(36868)
+        if not raw:
+            return None
+        m = re.match(r"^(\d{4})[:\-](\d{2})[:\-](\d{2})(?:\s+(\d{2}:\d{2}))?", str(raw).strip())
+        if not m:
+            return None
+        return f"{m.group(1)}-{m.group(2)}-{m.group(3)}" + (f" {m.group(4)}" if m.group(4) else "")
+    except Exception:
+        return None
 
 
 def parse_rels(xml_bytes: bytes | None) -> dict[str, str]:
@@ -960,6 +981,8 @@ def main():
                     file_entries.append((f, str(f.relative_to(src_path)), forced_role))
 
     docs: list[dict] = []
+    doc_by_sha: dict[str, dict] = {}
+    duplicate_files: list[dict] = []
     images: list[dict] = []
     img_by_sha: dict[str, dict] = {}
     tables: list[dict] = []
@@ -977,6 +1000,7 @@ def main():
             raw_bytes = img_path.read_bytes()
             sha = sha256_bytes(raw_bytes)
             with Image.open(img_path) as im:
+                captured_at = extract_exif_captured_at(im)
                 im = ImageOps.exif_transpose(im)
                 w, h = im.size
         except Exception:
@@ -989,10 +1013,12 @@ def main():
                 existing["fromHistory"] = False
                 existing["sourceRole"] = role
             existing.setdefault("alsoIn", []).append(rel_label)
+            duplicate_files.append({"kind": "image", "duplicate": rel_label, "kept": existing["rel"], "id": existing["id"]})
             return existing
         ratio = round(w / max(1, h), 2)
         orientation = shape_tag(ratio)
         kind_hint = infer_kind_hint(rel_label, ratio)
+        privacy_risk = bool(PRIVACY_RISK_RE.search(rel_label))
         rec = {
             "id": f"IMG-{len(images) + 1:02d}",
             "path": str(img_path),
@@ -1006,6 +1032,8 @@ def main():
             "sourceRole": role,
             "fromHistory": role == "history",
             "sha256": sha[:16],
+            **({"capturedAt": captured_at} if captured_at else {}),
+            **({"privacyRisk": True} if privacy_risk else {}),
             **({"fromSlide": from_slide} if from_slide else {}),
             **({"slideTitle": slide_title} if slide_title else {}),
         }
@@ -1036,25 +1064,36 @@ def main():
                 })
         elif ext in DOC_EXTS:
             try:
+                doc_sha = sha256_bytes(f.read_bytes())
+                if doc_sha in doc_by_sha:
+                    existing_doc = doc_by_sha[doc_sha]
+                    duplicate_files.append({"kind": "doc", "duplicate": rel, "kept": existing_doc["rel"], "id": existing_doc["id"]})
+                    continue
                 if ext in {".md", ".txt", ".json"}:
                     text = f.read_text(encoding="utf-8", errors="ignore").strip()
                     if len(text) > MAX_DOC_CHARS:
                         text = text[:MAX_DOC_CHARS] + f"\n... (truncated at {MAX_DOC_CHARS} chars)"
-                    docs.append({"id": f"DOC-{len(docs) + 1:02d}", "rel": rel, "role": role, "content": text})
+                    doc_rec = {"id": f"DOC-{len(docs) + 1:02d}", "rel": rel, "role": role, "content": text}
                 elif ext == ".csv":
-                    docs.append({"id": f"DOC-{len(docs) + 1:02d}", "rel": rel, "role": role, "content": read_csv_v2(f, rel, role, tables)})
+                    doc_rec = {"id": f"DOC-{len(docs) + 1:02d}", "rel": rel, "role": role, "content": read_csv_v2(f, rel, role, tables)}
                 elif ext == ".pptx":
                     txt, skipped = read_pptx_v2(f, rel, role, out_dir, tables, register_image)
                     skipped_master.extend(skipped)
-                    docs.append({"id": f"DOC-{len(docs) + 1:02d}", "rel": rel, "role": role, "content": txt})
+                    doc_rec = {"id": f"DOC-{len(docs) + 1:02d}", "rel": rel, "role": role, "content": txt}
                 elif ext == ".docx":
-                    docs.append({"id": f"DOC-{len(docs) + 1:02d}", "rel": rel, "role": role, "content": read_docx_v2(f, rel, role, out_dir, tables, register_image)})
+                    doc_rec = {"id": f"DOC-{len(docs) + 1:02d}", "rel": rel, "role": role, "content": read_docx_v2(f, rel, role, out_dir, tables, register_image)}
                 elif ext == ".xlsx":
-                    docs.append({"id": f"DOC-{len(docs) + 1:02d}", "rel": rel, "role": role, "content": read_xlsx_v2(f, rel, role, tables)})
+                    doc_rec = {"id": f"DOC-{len(docs) + 1:02d}", "rel": rel, "role": role, "content": read_xlsx_v2(f, rel, role, tables)}
                 elif ext == ".pdf":
-                    docs.append({"id": f"DOC-{len(docs) + 1:02d}", "rel": rel, "role": role, "content": read_pdf_v2(f)})
+                    doc_rec = {"id": f"DOC-{len(docs) + 1:02d}", "rel": rel, "role": role, "content": read_pdf_v2(f)}
                 elif ext in {".html", ".htm"}:
-                    docs.append({"id": f"DOC-{len(docs) + 1:02d}", "rel": rel, "role": role, "content": read_html_v2(f)})
+                    doc_rec = {"id": f"DOC-{len(docs) + 1:02d}", "rel": rel, "role": role, "content": read_html_v2(f)}
+                else:
+                    continue
+                if PRIVACY_RISK_RE.search(rel):
+                    doc_rec["privacyRisk"] = True
+                doc_by_sha[doc_sha] = doc_rec
+                docs.append(doc_rec)
             except Exception as e:
                 docs.append({"id": f"DOC-{len(docs) + 1:02d}", "rel": rel, "role": role, "content": f"(parse error: {e})"})
 
@@ -1074,7 +1113,8 @@ def main():
         "contactSheets": sheet_paths,
         "images": images,
         "tables": tables,
-        "docs": [{"id": d["id"], "rel": d["rel"], "role": d["role"], "charCount": len(d["content"])} for d in docs],
+        "docs": [{"id": d["id"], "rel": d["rel"], "role": d["role"], "charCount": len(d["content"]), **({"privacyRisk": True} if d.get("privacyRisk") else {})} for d in docs],
+        "duplicateFiles": duplicate_files,
         "skippedMasterImages": skipped_master,
     }
     pack_file = out_dir / "material-pack.json"
@@ -1083,6 +1123,23 @@ def main():
     # Build structured material-brief.md
     src_title = ", ".join(s.get("name", "") for s in sources_meta[:3]) or "多源素材"
     brief_lines = [f"# Material Brief: {src_title}", ""]
+
+    if duplicate_files or any(img.get("privacyRisk") for img in images) or any(d.get("privacyRisk") for d in docs):
+        brief_lines.append("## 🔎 素材核查提示（自动检测，写大纲前先核对口径与脱敏）")
+        if duplicate_files:
+            dup_doc_n = sum(1 for x in duplicate_files if x["kind"] == "doc")
+            dup_img_n = sum(1 for x in duplicate_files if x["kind"] == "image")
+            brief_lines.append(f"- 已按内容哈希自动跳过 **{len(duplicate_files)}** 个完全重复文件（文档 {dup_doc_n} 个、图片 {dup_img_n} 张），避免重复计数。")
+        priv_imgs = [img["id"] for img in images if img.get("privacyRisk")]
+        priv_docs = [f"{d['id']}({d['rel']})" for d in docs if d.get("privacyRisk")]
+        if priv_imgs or priv_docs:
+            parts = []
+            if priv_imgs:
+                parts.append(f"图片 {', '.join(priv_imgs)}")
+            if priv_docs:
+                parts.append(f"文档 {', '.join(priv_docs)}")
+            brief_lines.append(f"- 以下素材疑似含签收/订单/个人隐私信息，默认不上屏并须脱敏处理：{'；'.join(parts)}。")
+        brief_lines.append("")
 
     if oral_directives:
         brief_lines.append("## 🎯 口述要求与上屏禁令（最高优先级，务必遵守）")
@@ -1116,9 +1173,11 @@ def main():
                 brief_lines.append(f"- **第 {cs['index']} 卷** (`{cs['firstId']} ~ {cs['lastId']}`，{cs['count']} 张): `{cs['path']}`")
         for img in images:
             hist_tag = " **[历史参考旧图，勿直接当本期现场照]**" if img.get("fromHistory") else ""
+            priv_tag = " **[含签收/订单隐私风险，默认勿上屏]**" if img.get("privacyRisk") else ""
+            date_tag = f" · 拍于 {img['capturedAt']}" if img.get("capturedAt") else ""
             slide_tag = f" · 原{img['fromSlide']}" if img.get("fromSlide") else ""
             brief_lines.append(
-                f"- **{img['id']}** (`{img['width']}×{img['height']}`, {img['ratio']}:1 {img['orientation']}, `{img['kindHint']}`{slide_tag}): `{img['path']}`{hist_tag}"
+                f"- **{img['id']}** (`{img['width']}×{img['height']}`, {img['ratio']}:1 {img['orientation']}, `{img['kindHint']}`{date_tag}{slide_tag}): `{img['path']}`{hist_tag}{priv_tag}"
             )
         if skipped_master:
             brief_lines.append(f"- *(已自动过滤 {len(skipped_master)} 处母版重复 Logo / 过小图标)*")
@@ -1146,6 +1205,7 @@ def main():
         "docCount": len(docs),
         "tableCount": len(tables),
         "imageCount": len(images),
+        "duplicateFilesCount": len(duplicate_files),
         "skippedMasterImages": len(skipped_master),
         "oralDirectivesCount": len(oral_directives),
         "relationSignals": [s["component"] for s in relation_signals],
