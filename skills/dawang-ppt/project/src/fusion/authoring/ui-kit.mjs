@@ -459,21 +459,34 @@ export function uiMilestoneStepper({ id, x, y, width, height = 340, periods = []
   const cardY = y + nodeD + 26;
   const cardH = Math.max(180, height - nodeD - 26);
   const currIdx = Math.max(0, list.length - 2);
+  const hasExplicitStatus = list.some((p) => p && p.status);
+  const stateOf = (p, i) => {
+    if (hasExplicitStatus) {
+      const s = String(p?.status || '').trim().toLowerCase();
+      if (s === 'done' || s === 'completed') return 'done';
+      if (s === 'active' || s === 'current') return 'active';
+      return 'pending';
+    }
+    return i < currIdx ? 'done' : i === currIdx ? 'active' : 'pending';
+  };
+  const fgIdx = hasExplicitStatus
+    ? list.reduce((maxI, p, i) => (stateOf(p, i) !== 'pending' ? i : maxI), -1)
+    : currIdx;
   const elements = [];
 
   // Connector rail
   const firstCx = x + Math.round(cw / 2);
   const lastCx = x + (list.length - 1) * (cw + gap) + Math.round(cw / 2);
-  const currCx = x + currIdx * (cw + gap) + Math.round(cw / 2);
+  const fgCx = fgIdx >= 0 ? x + fgIdx * (cw + gap) + Math.round(cw / 2) : firstCx;
   elements.push(shape(`${id}-rail-bg`, [firstCx, railY - 3, lastCx - firstCx, 6], { fill: t.line, radius: 3 }));
-  if (currCx > firstCx) {
-    elements.push(shape(`${id}-rail-fg`, [firstCx, railY - 3, currCx - firstCx, 6], { fill: t.primary, radius: 3 }));
+  if (fgCx > firstCx) {
+    elements.push(shape(`${id}-rail-fg`, [firstCx, railY - 3, fgCx - firstCx, 6], { fill: t.primary, radius: 3 }));
   }
 
   list.forEach((p, i) => {
     const cx = x + i * (cw + gap);
     const nx = cx + Math.round((cw - nodeD) / 2);
-    const isDone = i < currIdx, isCurr = i === currIdx;
+    const st = stateOf(p, i), isDone = st === 'done', isCurr = st === 'active';
     if (isCurr) {
       elements.push(shape(`${id}-halo-${i}`, [nx - 8, y - 8, nodeD + 16, nodeD + 16], { fill: t.popSoft, radius: (nodeD + 16) / 2 }, { shape: 'ellipse' }));
     }
@@ -514,19 +527,24 @@ export function uiVerticalTimeline({ id, x, y, width, height = 420, periods = []
     shape(`${id}-rail`, [railX - 2, y + 24, 4, Math.max(40, (list.length - 1) * (rowH + gap))], { fill: t.line, radius: 2 }),
   ];
 
+  const hasExplicitStatus = list.some((p) => p && p.status);
   list.forEach((p, i) => {
     const ry = y + i * (rowH + gap);
-    const isLast = i === list.length - 1;
-    elements.push(txt(`${id}-dt-${i}`, p.label || `阶段 ${i + 1}`, [x, ry + Math.round((rowH - 30) / 2), dateW, 34], { fontSize: 24, fontWeight: 900, color: isLast ? t.pop : t.primary, textAlign: 'right', lineHeight: 1.2 }));
-    elements.push(shape(`${id}-ring-${i}`, [railX - 14, ry + Math.round(rowH / 2) - 14, 28, 28], { fill: isLast ? t.popSoft : t.pale, radius: 14 }, { shape: 'ellipse' }));
-    elements.push(shape(`${id}-dot-${i}`, [railX - 8, ry + Math.round(rowH / 2) - 8, 16, 16], { fill: isLast ? t.pop : t.primary, radius: 8 }, { shape: 'ellipse' }));
-    elements.push(shape(`${id}-card-${i}`, [cardX, ry, cardW, rowH], { fill: isLast ? t.popSoft : t.surface, stroke: isLast ? t.pop : t.line, strokeWidth: 1.5, radius: 14 }));
+    const rawSt = String(p?.status || '').trim().toLowerCase();
+    const isActive = hasExplicitStatus ? (rawSt === 'active' || rawSt === 'current') : (i === list.length - 1);
+    const isPending = hasExplicitStatus && !(rawSt === 'done' || rawSt === 'completed' || isActive);
+    const badgeText = isActive ? '重点推进' : (isPending ? '待启动' : '已达成');
+    const badgeTone = isActive ? 'solidPop' : (isPending ? 'neutral' : 'ok');
+    elements.push(txt(`${id}-dt-${i}`, p.label || `阶段 ${i + 1}`, [x, ry + Math.round((rowH - 30) / 2), dateW, 34], { fontSize: 24, fontWeight: 900, color: isActive ? t.pop : (isPending ? t.muted : t.primary), textAlign: 'right', lineHeight: 1.2 }));
+    elements.push(shape(`${id}-ring-${i}`, [railX - 14, ry + Math.round(rowH / 2) - 14, 28, 28], { fill: isActive ? t.popSoft : t.pale, radius: 14 }, { shape: 'ellipse' }));
+    elements.push(shape(`${id}-dot-${i}`, [railX - 8, ry + Math.round(rowH / 2) - 8, 16, 16], { fill: isActive ? t.pop : (isPending ? t.line : t.primary), radius: 8 }, { shape: 'ellipse' }));
+    elements.push(shape(`${id}-card-${i}`, [cardX, ry, cardW, rowH], { fill: isActive ? t.popSoft : t.surface, stroke: isActive ? t.pop : t.line, strokeWidth: 1.5, radius: 14 }));
 
     const ptText = (p.points || []).join('  ·  ');
     elements.push(txt(`${id}-ti-${i}`, p.title || '', [cardX + 22, ry + 12, cardW - 180, 30], { fontSize: 22, fontWeight: 700, color: t.ink, lineHeight: 1.25 }));
     const pSz = fitBodySize(ptText, cardW - 180, Math.max(26, rowH - 48), 18, 15, 1.35);
     elements.push(txt(`${id}-pt-${i}`, ptText, [cardX + 22, ry + 44, cardW - 180, Math.max(26, rowH - 52)], { fontSize: pSz, fontWeight: 300, color: t.body, lineHeight: 1.35 }));
-    const bdg = uiStatusBadge({ id: `${id}-st-${i}`, x: cardX + cardW - 142, y: ry + Math.round((rowH - 32) / 2), text: isLast ? '重点推进' : '已达成', tone: isLast ? 'solidPop' : 'ok', palette, height: 32, fontSize: 15 });
+    const bdg = uiStatusBadge({ id: `${id}-st-${i}`, x: cardX + cardW - 142, y: ry + Math.round((rowH - 32) / 2), text: badgeText, tone: badgeTone, palette, height: 32, fontSize: 15 });
     elements.push(...bdg.elements);
   });
   return { elements, height: list.length * rowH + (list.length - 1) * gap };

@@ -47,6 +47,8 @@ node <skill>/scripts/dawang.mjs ingest "<散图或文档目录>" --draft "<粗�
   写出 `outline.json` 后运行大纲预检，生成人类可读的**版式解耦大纲评审表**（含节奏配比与高阶组件升维建议）供用户确认；若需自动采纳高置信度组件升维可加 `--apply-upgrades --write`：
   ```bash
   node <skill>/scripts/dawang.mjs outline:lint "<临时目录>/outline.json" --md "<临时目录>/outline-plan.md"
+  # 对用户定稿或原版大纲做增量修饰时，可追加 --base 校验基础内容与核心数值零丢失
+  node <skill>/scripts/dawang.mjs outline:lint "<临时目录>/outline.json" --base "<原大纲.json>" --md "<临时目录>/outline-plan.md"
   ```
   向用户呈现 `outline-plan.md`（含每页结论、信息关系组件、绑定短 ID、负载评估与可升维组件建议，**不固定死板几何版式**）；用户确认后直接运行下方 `fast:build`，**零转译失真直出成品**。
 - **模式 B（用户已提供现成自由文本大纲 + 素材时 — 去版式化转译）**：
@@ -229,7 +231,7 @@ node <skill>/scripts/dawang.mjs fast:build "<临时目录>/outline.json" "<输�
       },
       "periodsHeading": "阶段推进",
       "periods": [
-        { "label": "7月", "title": "筹备期", "points": ["要点一", "要点二"] }
+        { "label": "7月", "title": "筹备期", "status": "done", "points": ["要点一", "要点二"] }
       ],
       "table": {
         "title": "分项明细",

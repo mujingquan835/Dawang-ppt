@@ -7,8 +7,195 @@ const asList = (v) => (Array.isArray(v) ? v : []);
 const NUM_PREFIX_RE = /^(?:0\d+\s+|\d{1,2}\s*[.、)\]:：]\s*|[一二三四五六七八九十]+\s*[、.．)\]]\s*|[①②③④⑤⑥⑦⑧⑨⑩]\s*)/;
 const GEOMETRY_LOCK_RE = /(?:左[一二三两123]右[一二三两123]|画[一两三123]?个?(?:圆环|框|图标|色块)|分两栏放|摆成\d+宫格|左上角放|右下角放|顶部放.*底部放)/;
 const PRIVACY_IMAGE_RE = /签收单|签收表|订单截图|身份证|通讯录|花名册|手机号|银行卡|收货人/i;
-const KEY_NUMBER_RE = /[+\-]?\d+(?:\.\d+)?\s*(?:%|％|万元|亿元|万|亿|单|个|家|张|份|人次|倍)/g;
-const KEY_FOCUS_RE = /[+\-]?\d+(?:\.\d+)?\s*(?:%|％|万元|亿元|万|亿|单|个|家|张|份|人次|倍)/;
+const KEY_NUMBER_RE = /[+\-]?\d+(?:,\d{3})*(?:\.\d+)?\s*(?:%|％|万元|亿元|万|亿|元|单|个|家|张|份|人次|人|台|块|件|天|倍)/g;
+const KEY_FOCUS_RE = /[+\-]?\d+(?:,\d{3})*(?:\.\d+)?\s*(?:%|％|万元|亿元|万|亿|元|单|个|家|张|份|人次|人|台|块|件|天|倍)/;
+
+function extractCoreFigures(text) {
+  const s = String(text || '');
+  const tokens = s.match(KEY_NUMBER_RE) || [];
+  const seen = new Map();
+  for (const raw of tokens) {
+    const clean = raw.replace(/\s+/g, '');
+    const core = clean.match(/[+\-]?\d+(?:,\d{3})*(?:\.\d+)?/)?.[0]?.replace(/,/g, '');
+    if (!core) continue;
+    // Skip pure sequence/small index numbers like "1个"/"2个" only when no decimal/comma? Keep all quantified figures, keyed by numeric core
+    if (!seen.has(core)) seen.set(core, clean);
+  }
+  return seen;
+}
+
+function normalizeTextForDiff(s) {
+  return String(s || '').replace(/\s+/g, ' ').trim();
+}
+
+function collectPageCopySnapshot(page) {
+  return {
+    keyLine: normalizeTextForDiff(keyLineTextOf(page)),
+    statements: asList(page.statements).map((st) => ({
+      id: st?.id || '',
+      tone: st?.tone || '',
+      label: normalizeTextForDiff(st?.label),
+      text: normalizeTextForDiff(st?.text),
+    })),
+    items: asList(page.items).map((it) => ({
+      title: normalizeTextForDiff(it?.title),
+      detail: normalizeTextForDiff(it?.detail),
+    })),
+    periods: asList(page.periods).map((pd) => ({
+      label: normalizeTextForDiff(pd?.label),
+      title: normalizeTextForDiff(pd?.title),
+      points: asList(pd?.points).map((pt) => normalizeTextForDiff(pt)),
+    })),
+    compare: page.compare
+      ? {
+          leftLabel: normalizeTextForDiff(page.compare.leftLabel),
+          rightLabel: normalizeTextForDiff(page.compare.rightLabel),
+          left: asList(page.compare.left).map((x) => ({ title: normalizeTextForDiff(x?.title), detail: normalizeTextForDiff(x?.detail) })),
+          right: asList(page.compare.right).map((x) => ({ title: normalizeTextForDiff(x?.title), detail: normalizeTextForDiff(x?.detail) })),
+        }
+      : null,
+  };
+}
+
+function compareOutlineAgainstBase(baseOutline, nextOutline, warnings) {
+  const basePages = asList(baseOutline?.pages);
+  const nextPages = asList(nextOutline?.pages);
+  const baseById = new Map(basePages.map((p, i) => [p?.id || `p${i + 1}`, p]));
+  const deckCopyMode = String(nextOutline?.copyMode || '').trim();
+
+  const pageDiffs = [];
+  let totalBaseFigures = 0;
+  let preservedBaseFigures = 0;
+
+  nextPages.forEach((nextPage, idx) => {
+    const pageNo = idx + 1;
+    const pid = nextPage?.id || `p${pageNo}`;
+    const basePage = baseById.get(pid) || basePages[idx];
+    if (!basePage) {
+      pageDiffs.push({ pageNo, id: pid, status: 'new-page', missingFigures: [], additions: ['新增页面'], modifiedFields: [] });
+      return;
+    }
+
+    const baseTextAll = `${keyLineTextOf(basePage)} ${collectPageNumericBlob(basePage)}`;
+    const nextTextAll = `${keyLineTextOf(nextPage)} ${collectPageNumericBlob(nextPage)}`;
+    const baseNums = extractCoreFigures(baseTextAll);
+    const nextCleanBlob = nextTextAll.replace(/,/g, '');
+
+    const missingFigures = [];
+    for (const [core, token] of baseNums.entries()) {
+      totalBaseFigures += 1;
+      // Match numeric core cleanly (avoiding substring collisions inside longer digits via digit boundaries)
+      const re = new RegExp(`(?<!\\d)${core.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?!\\d)`);
+      if (re.test(nextCleanBlob)) {
+        preservedBaseFigures += 1;
+      } else {
+        missingFigures.push(token);
+      }
+    }
+
+    const baseSnap = collectPageCopySnapshot(basePage);
+    const nextSnap = collectPageCopySnapshot(nextPage);
+    const copyLocked = ['layout-only', 'locked-copy'].includes(String(nextPage?.copyMode || deckCopyMode));
+    const additions = [];
+    const modifiedFields = [];
+
+    // 1. KeyLine check
+    const keyLinePreserved = !baseSnap.keyLine || nextSnap.keyLine === baseSnap.keyLine || nextSnap.keyLine.includes(baseSnap.keyLine);
+    if (!keyLinePreserved) {
+      modifiedFields.push(`keyLine: "${baseSnap.keyLine}" → "${nextSnap.keyLine}"`);
+      warnings.push({
+        page: pid,
+        code: 'base-keyline-changed',
+        message: `第 ${pageNo} 页 (${pid}) 标题相对原大纲发生改写（"${baseSnap.keyLine}" → "${nextSnap.keyLine}"），请确认是否突破“基础内容不变”边界`,
+      });
+    } else if (baseSnap.keyLine && nextSnap.keyLine !== baseSnap.keyLine) {
+      additions.push(`标题在原句基础上增量补充 +${nextSnap.keyLine.length - baseSnap.keyLine.length} 字`);
+    }
+
+    // 2. Missing figures warning
+    if (missingFigures.length) {
+      warnings.push({
+        page: pid,
+        code: 'base-figure-missing',
+        message: `第 ${pageNo} 页 (${pid}) 缺少原大纲中的 ${missingFigures.length} 处数值：${missingFigures.join('、')}（若为主动移入备查的细碎尾差，请在 selectionNote 中注明）`,
+      });
+    }
+
+    // 3. Item titles retention & incremental expansion tracking
+    const nextItemByTitle = new Map(nextSnap.items.map((it) => [it.title, it]));
+    const missingItemTitles = [];
+    let expandedItems = 0;
+    for (const bit of baseSnap.items) {
+      if (!bit.title) continue;
+      const nit = nextItemByTitle.get(bit.title);
+      if (!nit) {
+        if (!nextTextAll.includes(bit.title)) missingItemTitles.push(bit.title);
+      } else if (nit.detail.length > bit.detail.length) {
+        expandedItems += 1;
+      }
+    }
+    if (missingItemTitles.length) {
+      modifiedFields.push(`缺失原要点标题: ${missingItemTitles.join('、')}`);
+      warnings.push({
+        page: pid,
+        code: 'base-item-title-missing',
+        message: `第 ${pageNo} 页 (${pid}) 缺少原大纲要点标题：${missingItemTitles.join('、')}`,
+      });
+    }
+    if (expandedItems > 0) {
+      additions.push(`${expandedItems} 个要点框内增量扩充修饰/衔接说明`);
+    }
+    if (nextSnap.items.length > baseSnap.items.length) {
+      additions.push(`新增 ${nextSnap.items.length - baseSnap.items.length} 张要点/解读卡片`);
+    }
+
+    // 4. Bottom judgment summary & periods points additions
+    const baseHadJudgment = baseSnap.statements.some((s) => s.tone === 'judgment');
+    const nextJudgment = nextSnap.statements.find((s) => s.tone === 'judgment');
+    if (!baseHadJudgment && nextJudgment) {
+      additions.push(`新增页底收束条「${nextJudgment.label || '小结'}」`);
+    }
+    const basePts = baseSnap.periods.reduce((acc, pd) => acc + pd.points.length, 0);
+    const nextPts = nextSnap.periods.reduce((acc, pd) => acc + pd.points.length, 0);
+    if (nextPts > basePts) {
+      additions.push(`阶段框新增 ${nextPts - basePts} 条推进衔接说明`);
+    }
+    if (basePage.itemStyle !== nextPage.itemStyle && nextPage.itemStyle) {
+      additions.push(`卡片呈现改为 itemStyle="${nextPage.itemStyle}"`);
+    }
+
+    // 5. Strict check for layout-only / locked-copy mode
+    if (copyLocked && JSON.stringify(baseSnap) !== JSON.stringify(nextSnap)) {
+      modifiedFields.push('locked-copy 模式下正文发生文字变动');
+      warnings.push({
+        page: pid,
+        code: 'locked-copy-modified',
+        message: `第 ${pageNo} 页 (${pid}) 处于 ${nextPage?.copyMode || deckCopyMode}（文案不变）模式，但检测到正文文字相对原大纲有变动`,
+      });
+    }
+
+    const status = (copyLocked && modifiedFields.length)
+      ? 'locked-violation'
+      : (missingFigures.length || !keyLinePreserved || missingItemTitles.length ? 'drift-warning' : 'preserved');
+
+    pageDiffs.push({
+      pageNo,
+      id: pid,
+      status,
+      keyLinePreserved,
+      missingFigures,
+      additions,
+      modifiedFields,
+    });
+  });
+
+  return {
+    totalBaseFigures,
+    preservedBaseFigures,
+    figureRetentionPct: totalBaseFigures ? Math.round((preservedBaseFigures / totalBaseFigures) * 100) : 100,
+    pages: pageDiffs,
+  };
+}
 
 function keyLineTextOf(page) {
   if (typeof page?.keyLine === 'string') return page.keyLine;
@@ -419,7 +606,7 @@ function collectPageNumericBlob(page) {
   return parts.filter((x) => x != null).join(' ');
 }
 
-export function normalizeAndLintOutline(rawOutline, { pack = null, packFile = null, baseDir = process.cwd(), applyUpgrades = false } = {}) {
+export function normalizeAndLintOutline(rawOutline, { pack = null, packFile = null, baseDir = process.cwd(), applyUpgrades = false, baseOutline = null } = {}) {
   const outline = structuredClone(rawOutline || {});
   const { pack: resolvedPack, packPath } = loadMaterialPack({ pack, packFile, baseDir });
   const imgById = new Map(asList(resolvedPack?.images).map((img) => [img.id, img]));
@@ -776,6 +963,7 @@ export function normalizeAndLintOutline(rawOutline, { pack = null, packFile = nu
 
   const overloadPages = pagesReport.filter((p) => p.status === 'overload').map((p) => p.id);
   const sparsePages = pagesReport.filter((p) => p.status === 'sparse').map((p) => p.id);
+  const baseComparison = baseOutline ? compareOutlineAgainstBase(baseOutline, outline, warnings) : null;
 
   const report = {
     ok: true,
@@ -789,6 +977,7 @@ export function normalizeAndLintOutline(rawOutline, { pack = null, packFile = nu
     warnings,
     overloadPages,
     sparsePages,
+    ...(baseComparison ? { baseComparison } : {}),
     pages: pagesReport,
   };
 
@@ -840,6 +1029,22 @@ export function renderOutlinePlanMarkdown(outline, report) {
   const enrichments = pages.filter(p => p.enrichmentNote);
   if (enrichments.length) {
     lines.push('', '## 增量修饰说明（基础内容未改）', '', ...enrichments.map(p => `- P${p.pageNo} · ${p.enrichmentNote}`));
+  }
+
+  if (report.baseComparison) {
+    const bc = report.baseComparison;
+    lines.push(
+      '',
+      `## 🛡️ 基础内容边界核对（vs 原大纲 · 核心数值留存 ${bc.preservedBaseFigures}/${bc.totalBaseFigures}，${bc.figureRetentionPct}%）`,
+      '',
+    );
+    const stIcon = { preserved: '✅ 基础内容保留', 'drift-warning': '⚠️ 存在数值/标题变动', 'locked-violation': '❌ 违反文案不变约束', 'new-page': '➕ 新增页' };
+    for (const pd of bc.pages || []) {
+      const addStr = pd.additions?.length ? `｜增量：${pd.additions.join('；')}` : '｜无文案增量';
+      const missStr = pd.missingFigures?.length ? `｜缺少原数值：${pd.missingFigures.join('、')}` : '';
+      const modStr = pd.modifiedFields?.length ? `｜变动：${pd.modifiedFields.join('；')}` : '';
+      lines.push(`- **P${pd.pageNo} (\`${pd.id}\`)** ${stIcon[pd.status] || pd.status}${addStr}${missStr}${modStr}`);
+    }
   }
 
   if (report.warnings.length) {

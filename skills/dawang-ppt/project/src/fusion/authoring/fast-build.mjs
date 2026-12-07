@@ -322,6 +322,12 @@ export async function fastBuildDeck({
       packFile,
       baseDir: inputDir,
     });
+    const selectionNotes = (lintReport.pages || [])
+      .filter((p) => p.selectionNote)
+      .map((p) => ({ page: p.id, pageNo: p.pageNo, note: p.selectionNote }));
+    const enrichmentNotes = (lintReport.pages || [])
+      .filter((p) => p.enrichmentNote)
+      .map((p) => ({ page: p.id, pageNo: p.pageNo, note: p.enrichmentNote }));
     outlineLintInfo = {
       packFile: lintReport.packFile,
       resolvedPhotos: lintReport.resolvedPhotosCount,
@@ -330,6 +336,9 @@ export async function fastBuildDeck({
       warnings: lintReport.warnings,
       overloadPages: lintReport.overloadPages,
       sparsePages: lintReport.sparsePages,
+      ...(lintedOutline.copyMode ? { copyMode: lintedOutline.copyMode } : {}),
+      ...(selectionNotes.length ? { selectionNotes } : {}),
+      ...(enrichmentNotes.length ? { enrichmentNotes } : {}),
     };
     const inheritedProjectId = lintedOutline.projectId
       || baseHtmlProject?.requirements?.projectId

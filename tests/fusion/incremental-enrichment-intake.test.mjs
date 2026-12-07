@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { extractPortableProject } from '../../skills/dawang-ppt/project/src/fusion/portable/html.mjs';
 
 const cli = path.resolve(import.meta.dirname, '../../skills/dawang-ppt/scripts/dawang.mjs');
 
@@ -117,3 +118,245 @@ test('ingest 文档/图片去重与隐私标记，outline:lint 增量边界与�
   assert.ok(!rep2.warnings.some((w) => w.code === 'privacy-image-used'), 'allowPrivacy: true should suppress warning');
   assert.ok(fs.readFileSync(lockedPlanPath, 'utf8').includes('保留原文不变，不做增量修饰'));
 });
+
+test('ingest P0: 空列裁剪、前导说明跳过、非首列合计行防双倍、全表展示、隐私列脱敏与证据归类索引', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dawang-ingest-p0-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  const srcDir = path.join(dir, 'src');
+  const outDir = path.join(dir, 'out');
+  fs.mkdirSync(srcDir, { recursive: true });
+
+  // Generate realistic Chinese enterprise XLSX via python openpyxl:
+  // 1) Leading empty column A + title row + 15 data rows + total row ("合计") -> must NOT double-count and must show all rows
+  // 2) Instruction banner + privacy columns (姓名/电话) + 20-digit OA serial ID -> must redact privacy cols & skip summing serial/phone
+  const pyGen = `
+import openpyxl, pathlib
+root = pathlib.Path(${JSON.stringify(srcDir)})
+
+wb1 = openpyxl.Workbook()
+ws1 = wb1.active
+ws1.title = "预算明细"
+ws1.append([None, "2026年5月活动预算明细表"])
+ws1.append([None, "类别", "项目名称", "预计费用", "实际费用"])
+for i in range(1, 16):
+    ws1.append([None, "奖品" if i <= 10 else "物料", f"物料项-{i:02d}", 100.0, 90.0])
+ws1.append([None, "合计", None, 1500.0, 1350.0])
+wb1.save(root / "01-活动预算使用明细表.xlsx")
+
+wb2 = openpyxl.Workbook()
+ws2 = wb2.active
+ws2.title = "领用台账"
+ws2.append([None, "填写说明：金额>=50元需登记客户信息"])
+ws2.append([None, "物料使用台账"])
+ws2.append([None, "序号", "礼品来源", "数量", "申请oa流水编号", "使用人姓名", "使用人电话", "公司名称"])
+ws2.append([None, 1, "自采", 2, 20260507144259874370, "张三", 13800138000, "美家房产"])
+ws2.append([None, 2, "代采", 5, 20260507145337757181, "李四", 13900139000, "鑫管家"])
+ws2.append([None, 3, "代采", 3, 20260507145337757181, "王五", 13700137000, "众禾房产"])
+wb2.save(root / "02-物料使用明细表.xlsx")
+
+(root / "03-活动申请单.txt").write_text("活动预算 1500 元", encoding="utf-8")
+(root / "04-自采审批单.txt").write_text("自采审批通过", encoding="utf-8")
+(root / "05-电子发票报销单.txt").write_text("电子发票合计 1350 元", encoding="utf-8")
+`;
+  const genRes = spawnSync('python3', ['-c', pyGen], { encoding: 'utf8' });
+  assert.equal(genRes.status, 0, genRes.stderr);
+
+  const ing = spawnSync(process.execPath, [cli, 'ingest', srcDir, '--out', outDir], { encoding: 'utf8' });
+  assert.equal(ing.status, 0, ing.stderr);
+  const pack = JSON.parse(fs.readFileSync(path.join(outDir, 'material-pack.json'), 'utf8'));
+  const brief = fs.readFileSync(path.join(outDir, 'material-brief.md'), 'utf8');
+
+  // 1) Budget table: excluded total row, exact sums (1500 / 1350, not doubled 3000 / 2700), all 15 rows + total visible
+  const tBudget = pack.tables.find((x) => x.source.includes('活动预算使用明细表'));
+  assert.ok(tBudget, 'budget table should be parsed');
+  assert.equal(tBudget.excludedTotalRows, 1);
+  assert.equal(tBudget.stats.find((s) => s.column === '预计费用')?.sum, 1500);
+  assert.equal(tBudget.stats.find((s) => s.column === '实际费用')?.sum, 1350);
+  assert.ok(brief.includes('物料项-15'), 'row 15 must not be truncated at 5 rows');
+  assert.ok(brief.includes('| 合计 |'), 'total row must stay visible in markdown');
+
+  // 2) Usage table: skipped banner rows, redacted privacy columns, skipped summing phone & OA serial ID
+  const tUsage = pack.tables.find((x) => x.source.includes('物料使用明细表'));
+  assert.ok(tUsage, 'usage table should be parsed');
+  assert.deepEqual(tUsage.redactedColumns, ['使用人姓名', '使用人电话']);
+  assert.equal(tUsage.stats.find((s) => s.column === '数量')?.sum, 10);
+  assert.ok(!tUsage.stats.some((s) => s.column.includes('电话') || s.column.includes('流水')), 'must not sum phone or serial ID');
+  for (const secret of ['张三', '李四', '王五', '13800138000', '13900139000', '13700137000']) {
+    assert.ok(!brief.includes(secret), `privacy value ${secret} must be redacted in brief`);
+  }
+  assert.ok(brief.includes('美家房产') && brief.includes('[已脱敏]'), 'company name preserved while personal cols redacted');
+
+  // 3) Evidence index groups docs into stage buckets
+  assert.ok(brief.includes('## 📂 证据归类索引'));
+  assert.ok(pack.evidenceIndex?.docGroups?.['方案与立项']?.length === 1);
+  assert.ok(pack.evidenceIndex?.docGroups?.['审批与采买']?.length === 1);
+  assert.ok(pack.evidenceIndex?.docGroups?.['票据与核销']?.length === 1);
+  assert.ok(pack.evidenceIndex?.docGroups?.['预算与台账']?.length === 2);
+});
+
+test('outline:lint --base 确定性边界校验：增量修饰放行、丢数/改标题报警、layout-only 拦截正文改动', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dawang-base-guard-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const write = (name, obj) => {
+    const p = path.join(dir, name);
+    fs.writeFileSync(p, JSON.stringify(obj, null, 2));
+    return p;
+  };
+  const run = (...args) => spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8' });
+
+  const base = {
+    title: '年度活动复盘',
+    pages: [
+      {
+        id: 'p1',
+        role: 'summary',
+        keyLine: '预算 4,720.37 元撬动 6.8 万元增量',
+        items: [
+          { title: '端口绑定抽奖', detail: '开通季度端口获抽奖资格。' },
+          { title: '轻资产零场租', detail: '预算 4,720.37 元，预计业绩增量 6.8 万元。' },
+        ],
+      },
+    ],
+  };
+  const basePath = write('base.json', base);
+
+  // 1) Pure incremental enrichment: keyLine & figures & item titles 100% preserved, added bottom summary + card detail
+  const enriched = {
+    ...base,
+    pages: [
+      {
+        id: 'p1',
+        role: 'summary',
+        itemStyle: 'cards',
+        keyLine: '预算 4,720.37 元撬动 6.8 万元增量',
+        items: [
+          { title: '端口绑定抽奖', detail: '开通季度端口获抽奖资格，进一步增强长周期版本转化动力。' },
+          { title: '轻资产零场租', detail: '预算 4,720.37 元，预计业绩增量 6.8 万元，力求将投入落在核心渠道。' },
+        ],
+        statements: [{ id: 'verdict', label: '立项定位小结', text: '整体以零场租为核心思路，支撑一线业务冲刺。', tone: 'judgment' }],
+      },
+    ],
+  };
+  const enrichedPath = write('enriched.json', enriched);
+  const planEnriched = path.join(dir, 'plan-enriched.md');
+  const r1 = run('outline:lint', enrichedPath, '--base', basePath, '--md', planEnriched);
+  assert.equal(r1.status, 0, r1.stderr);
+  const rep1 = JSON.parse(r1.stdout);
+  assert.equal(rep1.baseComparison.figureRetentionPct, 100);
+  assert.equal(rep1.baseComparison.pages[0].status, 'preserved');
+  assert.ok(!rep1.warnings.some((w) => w.code.startsWith('base-') || w.code === 'locked-copy-modified'));
+  const md1 = fs.readFileSync(planEnriched, 'utf8');
+  assert.ok(md1.includes('## 🛡️ 基础内容边界核对'));
+  assert.ok(md1.includes('新增页底收束条「立项定位小结」'));
+  assert.ok(md1.includes('2 个要点框内增量扩充修饰/衔接说明'));
+
+  // 2) Drift case: dropped figure 6.8万 + rewritten keyLine + dropped item title
+  const drifted = {
+    ...base,
+    pages: [
+      {
+        id: 'p1',
+        role: 'summary',
+        keyLine: '小预算撬动大促',
+        items: [
+          { title: '全新标题', detail: '预算 4,720.37 元落地。' },
+        ],
+      },
+    ],
+  };
+  const driftedPath = write('drifted.json', drifted);
+  const r2 = run('outline:lint', driftedPath, '--base', basePath);
+  assert.equal(r2.status, 0, r2.stderr);
+  const rep2 = JSON.parse(r2.stdout);
+  assert.equal(rep2.baseComparison.pages[0].status, 'drift-warning');
+  assert.ok(rep2.warnings.some((w) => w.code === 'base-keyline-changed'));
+  assert.ok(rep2.warnings.some((w) => w.code === 'base-figure-missing' && w.message.includes('6.8')));
+  assert.ok(rep2.warnings.some((w) => w.code === 'base-item-title-missing'));
+
+  // 3) layout-only mode: any text addition triggers locked-copy-modified
+  const lockedModified = {
+    ...enriched,
+    copyMode: 'layout-only',
+  };
+  const lockedPath = write('locked.json', lockedModified);
+  const r3 = run('outline:lint', lockedPath, '--base', basePath);
+  assert.equal(r3.status, 0, r3.stderr);
+  const rep3 = JSON.parse(r3.stdout);
+  assert.equal(rep3.baseComparison.pages[0].status, 'locked-violation');
+  assert.ok(rep3.warnings.some((w) => w.code === 'locked-copy-modified'));
+});
+
+test('P2: periods status="done" 全完成态渲染 + fast:build 直接出稿透出 selectionNotes/enrichmentNotes', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dawang-p2-verify-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const run = (...args) => spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8' });
+
+  const outline = {
+    title: 'P2 完成态与备查透出验证',
+    copyMode: 'incremental',
+    pages: [
+      {
+        id: 'p1',
+        role: 'summary',
+        keyLine: '全流程 4 阶段全部按期结案',
+        selectionNote: '13.81 元尾差留后台备查，正文不展开',
+        enrichmentNote: '保留原稿4阶段主干，仅补充推进衔接说明',
+        periodsHeading: '复盘推进节奏',
+        periods: [
+          { label: '5月7日', title: '立项审批', status: 'done', points: ['三级批复完成'] },
+          { label: '5月9日', title: '下单采买', status: 'done', points: ['双线采购启动'] },
+          { label: '5月15日', title: '签收发放', status: 'done', points: ['79件奖品签收'] },
+          { label: '5月26日', title: '报销结案', status: 'done', points: ['审批归档闭环'] },
+        ],
+      },
+      {
+        id: 'p2',
+        role: 'summary',
+        keyLine: '未传 status 保持默认三态步进',
+        periods: [
+          { label: 'Q1', title: '筹备', points: ['完成立项'] },
+          { label: 'Q2', title: '试点', points: ['完成试点'] },
+          { label: 'Q3', title: '推广', points: ['正在推进'] },
+          { label: 'Q4', title: '收官', points: ['待启动'] },
+        ],
+      },
+    ],
+  };
+  const outlinePath = path.join(dir, 'outline.json');
+  const htmlPath = path.join(dir, 'out.html');
+  fs.writeFileSync(outlinePath, JSON.stringify(outline, null, 2));
+
+  const built = run('fast:build', outlinePath, htmlPath, '--workspace', path.join(dir, 'ws'));
+  assert.equal(built.status, 0, built.stderr);
+  const res = JSON.parse(built.stdout);
+
+  // 1) fast:build surfaces copyMode, selectionNotes, enrichmentNotes in outlineLint
+  assert.equal(res.outlineLint.copyMode, 'incremental');
+  assert.equal(res.outlineLint.selectionNotes.length, 1);
+  assert.ok(res.outlineLint.selectionNotes[0].note.includes('13.81 元尾差'));
+  assert.equal(res.outlineLint.enrichmentNotes.length, 1);
+  assert.ok(res.outlineLint.enrichmentNotes[0].note.includes('保留原稿4阶段主干'));
+
+  // 2) p1 (all status="done"): all 4 nodes show ✓, zero halo, fg rail spans full bg rail
+  const proj = extractPortableProject(fs.readFileSync(htmlPath, 'utf8'));
+  const els1 = proj.slides[0].elements;
+  const nums1 = [1, 2, 3, 4].map((n) => els1.find((e) => e.id === `pd-num-${n}`)?.text);
+  assert.deepEqual(nums1, ['✓', '✓', '✓', '✓'], 'all 4 done periods must render checkmarks');
+  assert.ok(!els1.some((e) => String(e.id || '').startsWith('pd-halo-')), 'no active halo when all periods are done');
+  const bg1 = els1.find((e) => e.id === 'pd-rail-bg');
+  const fg1 = els1.find((e) => e.id === 'pd-rail-fg');
+  assert.equal(fg1.bounds[2], bg1.bounds[2], 'foreground rail should span full width when all periods are done');
+  // Variants (including uiVerticalTimeline) also honor all-done status without showing "重点推进"
+  const variantTexts1 = (proj.slides[0].layoutVariants || []).flatMap((v) => (v.elements || []).map((e) => e.text || ''));
+  assert.ok(!variantTexts1.includes('重点推进'), 'all-done variants must not label final stage as 重点推进');
+
+  // 3) p2 (no status): preserves legacy default 3-state behavior (done, done, active, pending)
+  const els2 = proj.slides[1].elements;
+  const nums2 = [1, 2, 3, 4].map((n) => els2.find((e) => e.id === `pd-num-${n}`)?.text);
+  assert.deepEqual(nums2, ['✓', '✓', '3', '4'], 'legacy default without status must stay unchanged');
+  assert.ok(els2.some((e) => e.id === 'pd-halo-3'), 'legacy default highlights 3rd step');
+});
+
+
+

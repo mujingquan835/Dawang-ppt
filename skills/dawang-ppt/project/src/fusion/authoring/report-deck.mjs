@@ -947,6 +947,19 @@ function pageWriter({ page, zones, theme, measurer }) {
       const pds = page.periods.map((pd) => (pd.lane && !String(pd.title || '').includes(pd.lane) ? { ...pd, title: pd.title ? `${pd.title}｜${pd.lane}` : pd.lane } : pd));
       const heading = page.periodsHeading, headH = heading ? 16 + headBox : 14, rPd = colorRoles(p);
       const nPd = pds.length, currIdx = Math.max(0, nPd - 2);
+      const hasExplicitStatus = pds.some((pd) => pd && pd.status);
+      const pdStateOf = (pd, i) => {
+        if (hasExplicitStatus) {
+          const s = String(pd?.status || '').trim().toLowerCase();
+          if (s === 'done' || s === 'completed') return 'done';
+          if (s === 'active' || s === 'current') return 'active';
+          return 'pending';
+        }
+        return i < currIdx ? 'done' : i === currIdx ? 'active' : 'pending';
+      };
+      const fgIdx = hasExplicitStatus
+        ? pds.reduce((maxI, pd, i) => (pdStateOf(pd, i) !== 'pending' ? i : maxI), -1)
+        : currIdx;
 
       // Variant 2: Modern Vertical Milestone Timeline (left date badges + vertical rail + crisp stage cards)
       if (pdStyle === 'vertical') {
@@ -971,12 +984,12 @@ function pageWriter({ page, zones, theme, measurer }) {
         finalH.forEach((rh, i) => { centers.push(ry + Math.round(rh / 2)); ry += rh + rowGap; });
         if (nPd > 1) {
           vEls.push({ type: 'shape', id: 'pd-rail-bg', bounds: [railX - 2, centers[0], 4, centers[nPd - 1] - centers[0]], style: { fill: p.line || '#E2E6EE', radius: 2 } });
-          if (currIdx > 0) vEls.push({ type: 'shape', id: 'pd-rail-fg', bounds: [railX - 2, centers[0], 4, centers[currIdx] - centers[0]], style: { fill: solidFill, radius: 2 } });
+          if (fgIdx > 0) vEls.push({ type: 'shape', id: 'pd-rail-fg', bounds: [railX - 2, centers[0], 4, centers[fgIdx] - centers[0]], style: { fill: solidFill, radius: 2 } });
         }
         ry = y + headH;
         const lists = [];
         pds.forEach((pd, i) => {
-          const rh = finalH[i], midY = centers[i], isDone = i < currIdx, isCurr = i === currIdx;
+          const rh = finalH[i], midY = centers[i], st = pdStateOf(pd, i), isDone = st === 'done', isCurr = st === 'active';
           const lblW = Math.min(dateW, Math.ceil(textWidth(pd.label || '', 15) * 1.15) + 26);
           vEls.push({ type: 'shape', id: `pd-pill-${i + 1}`, bounds: [x + 22 + (dateW - lblW), midY - 15, lblW, 30], style: { fill: isCurr ? rPd.pop : rPd.band, radius: 15 } });
           vEls.push(text(`pd-label-${i + 1}`, pd.label || '', [x + 22 + (dateW - lblW), midY - 10, lblW, 22], theme.font(15, { fontWeight: 700, color: isCurr ? rPd.onPop : readableInk(solidFill, rPd.band), textAlign: 'center', lineHeight: 1.2 })));
@@ -1016,7 +1029,7 @@ function pageWriter({ page, zones, theme, measurer }) {
       const stepperEls = [];
       if (isBand) {
         colsPd.forEach(([cx, cw], i) => {
-          const isCurr = i === currIdx;
+          const isCurr = pdStateOf(pds[i], i) === 'active';
           const barFill = isCurr ? rPd.pop : (i % 2 ? rPd.secondary : solidFill);
           const barInk = isCurr ? rPd.onPop : (i % 2 ? readableInk(p.ink, rPd.secondary, 4.5) : p.inverse);
           stepperEls.push({ type: 'shape', id: `pd-seg-${i + 1}`, ...(i === 0 ? { component: 'periodBand' } : {}), bounds: [cx, y + headH, cw, nodeD], style: { fill: barFill, radius: 10 } });
@@ -1024,14 +1037,14 @@ function pageWriter({ page, zones, theme, measurer }) {
           stepperEls.push({ type: 'shape', id: `pd-card-${i + 1}`, bounds: [cx, cardTop, cw, cardH], style: { fill: surf, stroke: isCurr ? rPd.pop : (p.line || '#E2E6EE'), strokeWidth: isCurr ? 2 : 1.5, radius: Math.max(14, theme.radius ?? 14) } });
         });
       } else {
-        const firstCx = colsPd[0][0] + Math.round(colW / 2), lastCx = colsPd[nPd - 1][0] + Math.round(colW / 2), currCx = colsPd[currIdx][0] + Math.round(colW / 2);
+        const firstCx = colsPd[0][0] + Math.round(colW / 2), lastCx = colsPd[nPd - 1][0] + Math.round(colW / 2), fgCx = fgIdx >= 0 ? colsPd[fgIdx][0] + Math.round(colW / 2) : firstCx;
         if (nPd > 1) {
           stepperEls.push({ type: 'shape', id: 'pd-rail-bg', bounds: [firstCx, railY - 2, lastCx - firstCx, 5], style: { fill: p.line || '#E2E6EE', radius: 3 } });
-          if (currCx > firstCx) stepperEls.push({ type: 'shape', id: 'pd-rail-fg', bounds: [firstCx, railY - 2, currCx - firstCx, 5], style: { fill: solidFill, radius: 3 } });
+          if (fgCx > firstCx) stepperEls.push({ type: 'shape', id: 'pd-rail-fg', bounds: [firstCx, railY - 2, fgCx - firstCx, 5], style: { fill: solidFill, radius: 3 } });
         }
         colsPd.forEach(([cx, cw], i) => {
           const nx = cx + Math.round((cw - nodeD) / 2), ny = y + headH;
-          const isDone = i < currIdx, isCurr = i === currIdx;
+          const st = pdStateOf(pds[i], i), isDone = st === 'done', isCurr = st === 'active';
           if (isCurr) stepperEls.push({ type: 'shape', id: `pd-halo-${i + 1}`, bounds: [nx - 5, ny - 5, nodeD + 10, nodeD + 10], style: { fill: rPd.softPop, radius: (nodeD + 10) / 2 }, shape: 'ellipse' });
           stepperEls.push({ type: 'shape', id: `pd-seg-${i + 1}`, ...(i === 0 ? { component: 'periodBand' } : {}), bounds: [nx, ny, nodeD, nodeD], style: { fill: isCurr ? rPd.pop : isDone ? solidFill : surf, stroke: isCurr ? rPd.pop : isDone ? solidFill : (p.line || '#CBD5E1'), strokeWidth: 2.5, radius: nodeD / 2 }, shape: 'ellipse' });
           stepperEls.push(text(`pd-num-${i + 1}`, isDone ? '✓' : String(i + 1), [nx, ny + 7, nodeD, 22], theme.font(16, { fontWeight: 900, color: isCurr ? rPd.onPop : isDone ? p.inverse : p.muted, textAlign: 'center', lineHeight: 1.2 })));
