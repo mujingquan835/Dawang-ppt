@@ -236,3 +236,11 @@ node scripts/install.mjs --uninstall
 下载页提供 SHA256SUMS.txt。macOS 可运行 `shasum -a 256 dawang-ppt-v0.2.0-preview.20261104.zip`，与清单比较；Linux 用 sha256sum，Windows PowerShell 用 Get-FileHash。包内 PACKAGE-MANIFEST.json 列出各文件哈希。
 
 反馈时提供版本、系统、Node.js / 浏览器版本、doctor 状态、步骤与报错；可使用脱敏合成材料复现。不要上传业务原稿、隐私、凭据或完整本机路径日志。程序测试、实际视觉认可、客户端加载和目标 Office 验证分别记录。
+
+## 13. 源码主线（`main`）补充能力说明
+
+从仓库 `main` 分支安装使用时，除上述预览版基础功能外，还包含以下已完成回归验证的日常出稿增强：
+
+- **多源素材摄取与脱敏核查（`dawang ingest`）**：自动对重复文档和图片按内容哈希去重、自动裁剪 Excel 前导空列并识别真实表头与非首列合计行（避免翻倍汇总）、30 行内常规表全量展示并保留超长表合计行、自动脱敏姓名/电话/签字等隐私列、提取照片 EXIF 拍摄时间并在简报顶部生成按阶段归类的「证据归类索引」。
+- **版式解耦大纲评审与边界护栏（`dawang outline:lint`）**：支持顶层 `audience` / `goal` / `throughLine`（口头主线）与逐页 `readerTask` / `evidenceReason` / `selectionNote` / `enrichmentNote`，在 `outline-plan.md` 中提供「纯标题顺读检查」、占比之和/漏斗单调性与单位一致性提醒、隐私图引用拦截；支持可选 `--base <原大纲.json>` 参数确定性核对核心数值留存与增量改动清单，并对 `copyMode: "layout-only"` / `"locked-copy"` 执行零文案变动检查。
+- **增量修饰边界与复盘组件细节**：页面偏空或矩形框偏单薄时，在基础内容不变的前提下优先增量补充页底收束条（`statements[].tone = "judgment"`）或框内半句克制修饰；`periods` 时间轴支持可选 `status: "done" | "active" | "pending"` 适配已结案复盘全完成态；`fast:build` 直接出稿时同步透出 `selectionNotes` 与 `enrichmentNotes` 备查摘要。

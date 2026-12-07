@@ -358,5 +358,95 @@ test('P2: periods status="done" 全完成态渲染 + fast:build 直接出稿透�
   assert.ok(els2.some((e) => e.id === 'pd-halo-3'), 'legacy default highlights 3rd step');
 });
 
+test('大纲评审口头主线、纯标题顺读与占比/漏斗确定性前提校验', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dawang-plan-checks-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const run = (...args) => spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8' });
+
+  const outline = {
+    title: '五分钟经营汇报',
+    audience: '经营负责人',
+    goal: '听清经营结果并讨论明年交付重点',
+    throughLine: '今年营收 4,800 万超额达标，明年聚焦把平均交付从 68 天压到 35 天。',
+    pages: [
+      {
+        id: 'p1',
+        role: 'summary',
+        keyLine: '营收构成占比合计 120% 触发偏离提示',
+        breakdown: {
+          title: '错误占比示例',
+          items: [
+            { label: '订阅', value: '2400万', pct: 60 },
+            { label: '增购', value: '2400万', pct: 60 },
+          ],
+        },
+      },
+      {
+        id: 'p2',
+        role: 'analysis',
+        keyLine: '同单位漏斗不降反升触发提示',
+        funnel: {
+          title: '非递减漏斗',
+          steps: [
+            { label: '线索', value: '300', unit: '个' },
+            { label: '签约', value: '450', unit: '个' },
+          ],
+        },
+      },
+      {
+        id: 'p3',
+        role: 'analysis',
+        keyLine: '混用单位漏斗触发单位提示',
+        funnel: {
+          title: '跨单位漏斗',
+          steps: [
+            { label: '商机', value: '3000', unit: '个' },
+            { label: '签约客户', value: '432', unit: '家' },
+          ],
+        },
+      },
+      {
+        id: 'p4',
+        role: 'analysis',
+        keyLine: '合规占比与递减漏斗均不误报',
+        breakdown: {
+          title: '正常占比',
+          items: [
+            { label: '订阅', value: '2400万', pct: 50 },
+            { label: 'AI增购', value: '1200万', pct: 25 },
+            { label: '定制与运维', value: '1200万', pct: 25 },
+          ],
+        },
+        funnel: {
+          title: '正常漏斗',
+          steps: [
+            { label: '立项商机', value: '3000', unit: '个' },
+            { label: '意向推进', value: '1200', unit: '个' },
+            { label: '成交单', value: '432', unit: '个' },
+          ],
+        },
+      },
+    ],
+  };
+
+  const outlinePath = path.join(dir, 'outline.json');
+  const planPath = path.join(dir, 'plan.md');
+  fs.writeFileSync(outlinePath, JSON.stringify(outline, null, 2));
+
+  const lint = run('outline:lint', outlinePath, '--md', planPath);
+  assert.equal(lint.status, 0, lint.stderr);
+  const rep = JSON.parse(lint.stdout);
+  assert.ok(rep.warnings.some((w) => w.page === 'p1' && w.code === 'breakdown-pct-sum-mismatch'));
+  assert.ok(rep.warnings.some((w) => w.page === 'p2' && w.code === 'funnel-non-monotonic'));
+  assert.ok(rep.warnings.some((w) => w.page === 'p3' && w.code === 'funnel-unit-mismatch'));
+  assert.ok(!rep.warnings.some((w) => w.page === 'p4' && (w.code.startsWith('breakdown-') || w.code.startsWith('funnel-'))));
+
+  const md = fs.readFileSync(planPath, 'utf8');
+  assert.ok(md.includes('- **口头主线**：今年营收 4,800 万超额达标'));
+  assert.ok(md.includes('## 📖 纯标题顺读检查'));
+  assert.ok(md.includes('- **P4** [analysis]：合规占比与递减漏斗均不误报'));
+});
+
+
 
 

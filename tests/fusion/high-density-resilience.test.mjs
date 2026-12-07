@@ -35,7 +35,7 @@ for i in range(1, ${count} + 1):
   return Array.from({ length: count }, (_, i) => path.join(dir, `pic_${String(i + 1).padStart(3, '0')}.png`));
 }
 
-test('resilience 1: cover accepts 4 metrics (window + plain) and lint trims 5 metrics to 4', () => {
+test('resilience 1: cover strips data blocks (framing only) and renders window/plain covers with zero overflow', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dawang-cover4-'));
   try {
     const imgs = createTestImages(path.join(dir, 'imgs'), 1);
@@ -52,8 +52,8 @@ test('resilience 1: cover accepts 4 metrics (window + plain) and lint trims 5 me
         { id: 'p1', role: 'cover', eyebrow: '2026 年度复盘', keyLine: '全年业务与 AI 提效全面落地', data: fiveMetrics, photos: [{ src: imgs[0] }] },
       ],
     });
-    assert.equal(linted.pages[0].data.length, 4);
-    assert.ok(report.warnings.some((w) => w.code === 'cover-data-trimmed'));
+    assert.equal(linted.pages[0].data, undefined, 'cover must strip data blocks to keep pure framing');
+    assert.ok(report.autoFixes.some((fx) => fx.page === 'p1' && fx.field === 'data'));
 
     const outlinePath = path.join(dir, 'outline.json');
     fs.writeFileSync(outlinePath, JSON.stringify({
@@ -61,7 +61,7 @@ test('resilience 1: cover accepts 4 metrics (window + plain) and lint trims 5 me
       period: '2026 全年',
       pages: [
         { id: 'p1', role: 'cover', eyebrow: '2026 年度复盘', keyLine: '一人多线承接核心业务，节点资源与 AI 双轮提效', data: fiveMetrics.slice(0, 4), photos: [{ src: imgs[0], caption: '右图封面' }] },
-        { id: 'p2', role: 'cover', eyebrow: '无图版封面', keyLine: '全宽 4 指标无图封面验证', data: fiveMetrics.slice(0, 4) },
+        { id: 'p2', role: 'cover', eyebrow: '无图版封面', keyLine: '无图极简门面封面验证', data: fiveMetrics.slice(0, 4) },
       ],
     }));
 

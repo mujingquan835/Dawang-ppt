@@ -772,7 +772,49 @@ export function normalizeAndLintOutline(rawOutline, { pack = null, packFile = nu
           autoFixes.push({ page: pid, field: 'breakdown.items[].pct', from: 'missing', to: pcts.join('/') });
         }
       }
+      if (bItems.length >= 2 && bItems.every((bi) => typeof bi.pct === 'number' && Number.isFinite(bi.pct))) {
+        const pctSum = Math.round(bItems.reduce((acc, bi) => acc + bi.pct, 0) * 10) / 10;
+        if (Math.abs(pctSum - 100) > 2) {
+          warnings.push({
+            page: pid,
+            code: 'breakdown-pct-sum-mismatch',
+            message: `第 ${pageNo} 页 (${pid}) breakdown 各项占比之和为 ${pctSum}%（偏离 100%），请核对是否共享同一分母或遗漏“其他”项；若非同一总体构成请改用并列指标`,
+          });
+        }
+      }
       page.breakdown = { ...page.breakdown, items: bItems };
+    }
+
+    // 6a. Deterministic funnel monotonicity & unit consistency check
+    if (page.funnel && Array.isArray(page.funnel.steps) && page.funnel.steps.length >= 2) {
+      const parsedSteps = page.funnel.steps.map((st, si) => {
+        const rawVal = st?.value != null ? String(st.value) : '';
+        const num = parseNum(st?.value);
+        const inlineUnit = rawVal.replace(/[,，¥￥$\s\d.+\-]/g, '').trim();
+        const unit = String(st?.unit || inlineUnit || '').trim();
+        return { label: st?.label || `步骤${si + 1}`, num, unit };
+      });
+      const explicitUnits = [...new Set(parsedSteps.map((s) => s.unit).filter(Boolean))];
+      if (explicitUnits.length > 1) {
+        warnings.push({
+          page: pid,
+          code: 'funnel-unit-mismatch',
+          message: `第 ${pageNo} 页 (${pid}) funnel 步骤混用了不同单位（${explicitUnits.join(' / ')}），请核对是否属于同一批对象逐步筛选，否则改用阶段列表或流程卡片`,
+        });
+      } else {
+        for (let si = 1; si < parsedSteps.length; si++) {
+          const prev = parsedSteps[si - 1];
+          const cur = parsedSteps[si];
+          if (prev.num != null && cur.num != null && cur.num > prev.num) {
+            warnings.push({
+              page: pid,
+              code: 'funnel-non-monotonic',
+              message: `第 ${pageNo} 页 (${pid}) funnel 数值未逐级递减（${prev.label} ${prev.num}${prev.unit} → ${cur.label} ${cur.num}${cur.unit}），请核对是否为同一批次转化路径`,
+            });
+            break;
+          }
+        }
+      }
     }
 
     // 6b. Tolerant normalization for Batch 2 & Batch 3 modern UI modules
@@ -993,10 +1035,12 @@ export function renderOutlinePlanMarkdown(outline, report) {
   const contentN = Math.max(0, pages.length - coverN - secN - closeN);
   const upgradeCount = pages.reduce((acc, p) => acc + (p.recommendedUpgrades?.length || 0), 0);
 
+  const openingLine = String(outline.openingLine || outline.throughLine || '').trim();
   const lines = [
     `# 大纲预检与排版映射方案：${outline.title || '工作汇报'}`,
     '',
     `- **听众与用途**：${outline.audience || "未注明"} · ${outline.goal || "未注明"}`,
+    ...(openingLine ? [`- **口头主线**：${openingLine}`] : []),
     ...(outline.copyMode ? [`- **文案边界**：\`${outline.copyMode}\`（${outline.copyMode === 'layout-only' || outline.copyMode === 'locked-copy' ? '保留原文不变，不做增量修饰' : '基础内容不变，按需增量修饰'}）`] : []),
     `- **周期**：${outline.period || '未指定'} · **默认配色**：\`${outline.palette || 'blue-gold'}\` · **总页数**：${outline.pages.length} 页`,
     `- **节奏配比**：封面 ${coverN} 页 · 章节过渡 ${secN} 页 · 核心论证 ${contentN} 页 · 收尾 ${closeN} 页`,
@@ -1019,6 +1063,15 @@ export function renderOutlinePlanMarkdown(outline, report) {
       : '-';
     const cell = value => String(value || '—').replace(/\|/g, '／').replace(/\s*\n\s*/g, ' ');
     lines.push(`| P${pr.pageNo} (\`${pr.id}\`) | ${roleLabel[pr.role] || `\`${pr.role}\``} | ${kl} | ${cell(pr.readerTask)} | ${cell(pr.evidenceReason)} | \`${comps}\` | ${statusBadge[pr.status] || pr.status} (${pr.loadScore}) | ${upHint} |`);
+  }
+
+  if (pages.length) {
+    lines.push(
+      '',
+      '## 📖 纯标题顺读检查（隐藏正文，核对结果 → 问题 → 行动是否连贯）',
+      '',
+      ...pages.map((pr) => `- **P${pr.pageNo}** [${pr.role}]：${(pr.keyLine || '（未填标题）').replace(/\s*\n\s*/g, ' ')}`),
+    );
   }
 
   const choices = pages.filter(p => p.selectionNote);
