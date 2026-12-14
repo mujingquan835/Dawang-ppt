@@ -71,6 +71,36 @@ export function summarize(data) {
     Number((target - worst).toPrecision(15)) + (data.unit === '%' ? ' 个百分点' : data.unit) : '全部达标';
 }
 
+function drawChart(slide, layout, theme, source, settings, position, [x,y,width,height]) {
+  const variant = layout === 'lc-bars' ? 'bars' : ['lc-area','lc-exec'].includes(layout) ? 'area' : slide.semanticPage.lineChartStyle || 'line';
+  const style = { ...settings?.style, padding: position.padding };
+  if (style.padding != null && (!Number.isFinite(style.padding) || style.padding < 8 || style.padding > 96))
+    throw Error('留白范围为 8–96 像素');
+  if (style.type && !['line','area','bars','combo'].includes(style.type)) throw Error('暂不支持此图形');
+  return multiLineChart({ ...source, theme, id:'lc', variant: style.type || variant, x,y,width,height,
+    emphasis: effectiveRule(source,settings), view:style }).elements;
+}
+
+// Map only renderer-owned colors. A palette switch must never reset geometry or copy.
+export function chartPaletteStyles(project, slide, elements, layout, before, after) {
+  const chart = boundLineChart(project, slide, elements);
+  if (chart?.frame.id !== 'lc-panel') return null;
+  const render = appearance => new Map(drawChart(slide, layout, createTheme(appearance), chart.data,
+    slide.chartView, layoutFor(slide, slide.chartView, layout), chart.frame.bounds).map(e => [e.id,e.style]));
+  const old = render(before), next = render(after);
+  const styles = new Map();
+  for (const e of chart.items) {
+    const style = { ...e.style };
+    for (const key of ['color','fill','stroke','background']) {
+      if (Object.hasOwn(e.manualStyle || {},key)) continue;
+      if (style[key] != null && style[key] === old.get(e.id)?.[key] && next.get(e.id)?.[key] != null)
+        style[key] = next.get(e.id)[key];
+    }
+    styles.set(e,style);
+  }
+  return styles;
+}
+
 // Render against the original and edited data at the same frame. Never read values from labels.
 export function planChart(project, slide, draft, view = slide.chartView || {}) {
   const old = slide.semanticPage.lineChart;
@@ -85,15 +115,8 @@ export function planChart(project, slide, draft, view = slide.chartView || {}) {
     const next = layoutFor(slide, view, layout);
     const bounds = next.bounds || previous.auto || chart.frame.bounds;
     if (next.bounds || previous.auto) checkFrame(bounds, elements, chart.ids);
-    const variant = layout === 'lc-bars' ? 'bars' : ['lc-area','lc-exec'].includes(layout) ? 'area' : slide.semanticPage.lineChartStyle || 'line';
-    function draw(source, settings, position, [x,y,width,height]) {
-      const style = { ...settings?.style, padding: position.padding };
-      if (style.padding != null && (!Number.isFinite(style.padding) || style.padding < 8 || style.padding > 96))
-        throw Error('留白范围为 8–96 像素');
-      if (style.type && !['line','area','bars','combo'].includes(style.type)) throw Error('暂不支持此图形');
-      return multiLineChart({ ...source, theme, id:'lc', variant: style.type || variant, x,y,width,height,
-        emphasis: effectiveRule(source,settings), view:style }).elements;
-    }
+    const draw = (source, settings, position, frame) =>
+      drawChart(slide, layout, theme, source, settings, position, frame);
     const base = new Map(draw(old, slide.chartView, previous, chart.frame.bounds).map(e => [e.id,e]));
     const output = draw(data, view, next, bounds);
     if (output.some(e => e.type === 'text' && e.id !== 'lc-title' && textWidth(e.text, e.style.fontSize) > e.bounds[2]))
@@ -149,7 +172,7 @@ export function updateChart(project, slide, command) {
   if (copyLocked(project,slide)) throw Error('原稿已锁定，不能更改图表数据');
   slide.chartReview = collectReview(slide,data);
   slide.semanticPage.lineChart = data;
-  slide.chartReviewPending = true;
+  slide.chartReviewPending = !slide.chartReview.length || slide.chartReview.some(r => r.state === 'pending');
   slide.elements = elements;
   slide.layoutVariants = layoutVariants;
   return { previous, current: structuredClone(region) };

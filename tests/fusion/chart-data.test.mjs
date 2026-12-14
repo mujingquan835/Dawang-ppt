@@ -155,3 +155,63 @@ test('并列和全达标按实计算，人工版式差异不覆盖，单位变�
   assert.equal(edit(q,{type:'chart-review',action:'accept',elementId:'title'}).ok,false);
   assert.equal(el.text,'人工精修');
 });
+
+test('精修后换版换肤，保留手工颜色，重绘不制造冲突，历史可跨过换肤',()=>{
+  let p=changeMay(reviewSample()).project;
+  const style={color:'#23338B',fontSize:22};
+  p=edit(p,{type:'style',elementId:'lc-title',style}).project;
+  p=edit(p,{type:'switch-layout',layoutId:'lc-bars'}).project;
+  const q=edit(p,{type:'switch-palette',paletteId:'carbon-blue'}).project;
+  const title=q.slides[0].layoutVariants[0].elements.find(e=>e.id==='lc-title');
+  assert.deepEqual(title.manualStyle,style);
+  assert.equal(title.style.color,style.color);
+  assert.deepEqual(q.slides[0].chartReview,p.slides[0].chartReview);
+  const next=edit(q,{type:'chart-data',draft:pasteCells(draft,1,1,'106')});
+  assert.ok(next.ok,JSON.stringify(next.conflicts));
+  const back=undoProject(undoProject(next.project).project).project;
+  assert.deepEqual(back.slides,p.slides);
+  assert.deepEqual(back.designChoice,p.designChoice);
+  assert.deepEqual(redoProject(redoProject(back).project).project.slides,next.project.slides);
+});
+
+test('连续改数只重开受影响的已处理引用，未处理项更新建议',()=>{
+  let p=changeMay(reviewSample()).project;
+  for(const [elementId,action] of [['title','accept'],['acts-heading','accept'],['acts-detail-1','edit']])
+    p=edit(p,{type:'chart-review',elementId,action,text:'5 月达成率 104%，6 月达成率 115%。'}).project;
+  const change=(row,value)=>edit(p,{type:'chart-data',draft:pasteCells(chartDraft(p.slides[0].semanticPage.lineChart),row,1,value)}).project;
+  const states=()=>p.slides[0].chartReview.map(r=>r.state);
+  p=change(0,'91');
+  assert.deepEqual(states(),['pending','accept','pending','edit']);
+  p=change(1,'106');
+  assert.deepEqual(states(),['pending','accept','pending','pending']);
+  assert.match(p.slides[0].chartReview[2].suggestion,/6 个百分点/);
+});
+
+test('全达标后再次出现缺口，标题仍可复核，已处理且引用不变时无待办',()=>{
+  let p=reviewSample();
+  for(const v of [p.slides[0],...p.slides[0].layoutVariants]){
+    const e=v.elements.find(e=>e.id==='title');
+    e.runs=[{text:e.text.slice(0,-"16 个百分点".length)},{text:e.text.slice(-"16 个百分点".length)}];
+  }
+  const change=(row,value)=>edit(p,{type:'chart-data',draft:pasteCells(chartDraft(p.slides[0].semanticPage.lineChart),row,1,value)}).project;
+  p=change(0,'101\n104');
+  for(const r of p.slides[0].chartReview){
+    const result=edit(p,{type:'chart-review',elementId:r.id,action:r.suggestion?'accept':'keep'});
+    assert.ok(result.ok,JSON.stringify(result.conflicts));
+    p=result.project;
+  }
+  p=change(0,'102');
+  assert.equal(p.slides[0].chartReviewPending,false);
+  const legacy=structuredClone(p);
+  const slide=legacy.slides[0];
+  slide.semanticPage.focus='各月均达标';
+  for(const v of [slide,...slide.layoutVariants])
+    v.elements.find(e=>e.id==='title').runs=[{text:'各月均达标'}];
+  const reopened=edit(legacy,{type:'chart-data',draft:pasteCells(chartDraft(slide.semanticPage.lineChart),0,1,'92')}).project;
+  assert.ok(edit(reopened,{type:'chart-review',elementId:'title',action:'accept'}).ok);
+  p=change(0,'92');
+  const accepted=edit(p,{type:'chart-review',elementId:'title',action:'accept'});
+  assert.ok(accepted.ok,JSON.stringify(accepted.conflicts));
+  for(const v of accepted.project.slides[0].layoutVariants)
+    assert.equal(v.elements.find(e=>e.id==='title').runs.map(r=>r.text).join(''),'仅 2 月未达标，低于目标 8 个百分点');
+});

@@ -5,6 +5,7 @@ export function copyLocked(project,slide) {
 }
 
 const month = c => c.replace(/\s/g,'').replace('月',' 月');
+const mentionedMonths = text => Array.from(text.matchAll(/(?<!\d)([1-9]|1[012])\s*月/g),a=>a[1]+' 月');
 const points = n => Number(Math.abs(n).toFixed(10))+' 个百分点';
 function monthly(data) {
   const labels=data.categories.map(month);
@@ -40,6 +41,15 @@ export function collectReview(slide,data) {
     if(e.type!=='text'||!e.text||e.contentRef) continue;
     const text=e.text;
     const prior=slide.chartReview?.find(r=>r.id===e.id);
+    if(prior && prior.state!=='pending' && safe && text===(prior.applied ?? prior.original)) {
+      const unchanged = e.id==='title' ? prev.title===next.title :
+        e.id==='acts-heading' ? prev.count===next.count :
+        prev.target===next.target && !prior.refs.some(changed);
+      if(unchanged && !(prior.state==='edit' && mentionedMonths(text).some(changed))) {
+        result.push(prior);
+        continue;
+      }
+    }
     if(e.id==='title' && (prior || /未达标|缺口|各月均达标|达成率|超额|百分点|\d+%/.test(text))) {
       const simple=/^(全年)?(仅\s*\d+\s*月未达标|[一二两三四五六七八九十\d]+\s*个月未达标，(?:\d+\s*月、?)+缺口最大)，低于目标\s*[\d.]+\s*个百分点$|^(全年)?各月均达标$/.test(text);
       add(e,'页面标题',['未达标月数','最大缺口月份','缺口百分点'],simple?next?.title:null,next?.title);
@@ -50,7 +60,7 @@ export function collectReview(slide,data) {
       const m=/^acts-(title|detail)-(\d+)$/.exec(e.id);
       if(!m || !/达标|目标|百分点|达成率|\d+%/.test(text)) continue;
       const c=titles.get(m[2]);
-      const refs=[...new Set([...(c?[c]:[]),...Array.from(text.matchAll(/(?<!\d)([1-9]|1[012])\s*月/g),a=>a[1]+' 月')])];
+      const refs=[...new Set([...(c?[c]:[]),...mentionedMonths(text)])];
       if(!refs.length || (safe && !prior && !refs.some(changed) && !(prev.target!==next.target && /目标|达标|百分点/.test(text)))) continue;
       const value=next?.byMonth.get(c);
       const diff=value-next?.target;
@@ -78,11 +88,15 @@ export function reviewCopy(project,slide,command) {
     const obj=key?page.keyLine:item?page.items?.[Number(item[2])-1]:page;
     const field=key?'text':item?item[1]:'itemsHeading';
     if(obj?.[field]!==row.original) throw Error('原稿已变化，请核对后手动编辑');
-    const focus=key && text.match(/[\d.]+ 个百分点$/)?.[0];
+    const focus=key && text.match(/(?:[\d.]+ 个百分点|均达标)$/)?.[0];
     for(const v of [slide,...slide.layoutVariants]) {
       const e=v.elements.find(el=>el.id===row.id);
       if(!e || e.text!==row.original || e.contentRef) throw Error('存在不同的版式文案，请逐版核对');
       if(e.runs) {
+        // Older all-met titles have a single run after the numeric focus was removed.
+        if(key && e.runs.length===1 && e.runs[0].text===row.original && page.focus===row.original && /各月均达标$/.test(row.original)) {
+          e.runs.unshift({...structuredClone(e.runs[0]),text:""});
+        }
         if(!key || e.runs.length!==2 || e.runs[1].text!==page.focus || e.runs.map(r=>r.text).join('')!==row.original)
           throw Error('存在手动富文本，请在画布精修');
         e.runs[0].text=focus?text.slice(0,-focus.length):text;

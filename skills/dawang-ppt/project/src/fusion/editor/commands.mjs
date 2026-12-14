@@ -21,7 +21,14 @@ const boundsValid = (b) => Array.isArray(b) && b.length === 4 && b.every(Number.
 function applyEditCommand(project, command) {
   const p = clone(project);
   if (command.type === "switch-palette") {
+    // Whole-deck changes use the existing full snapshot history format.
+    const before = clone(project);
+    delete before.editorState.history;
+    delete before.editorState.redo;
     const info = applyPaletteToProject(p, command.paletteId);
+    p.editorState.history.push(before);
+    if (p.editorState.history.length > 80) p.editorState.history.shift();
+    p.editorState.redo = [];
     p.revision = revision();
     syncCompositionTextState(p);
     return { ok: true, project: p, ...info };

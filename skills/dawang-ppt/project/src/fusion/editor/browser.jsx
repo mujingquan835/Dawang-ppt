@@ -251,7 +251,7 @@ if (seed) {
         insideChart = null;
         setSelectionList(chart.items.map(e => ({ slideId, elementId: e.id })));
         refreshSelection();
-        status(tab === '文案复核' ? '复核结果已记录' : tab ? '图表展示已更新，源数据保持不变' : '图表已更新，标题、指标及解读待复核');
+        status(tab === '文案复核' ? '复核结果已记录' : tab ? '图表展示已更新，源数据保持不变' : updated.chartReviewPending ? '图表已更新，标题、指标及解读待复核' : '图表已更新，已复核的引用未变');
       }
       return result;
     }, tab);

@@ -1,3 +1,4 @@
+import { chartPaletteStyles } from './chart-data.mjs';
 // One-click whole-deck palette remapper for Dawang-PPT Studio editor (100% browser-pure, zero Node imports).
 // Accurately remaps primary/secondary/pop roles, derived tints, surfaces, strokes,
 // cover/section/closing hero pods, dark-spotlight stages, and light <-> dark polarities across every slide, element, and text run.
@@ -469,11 +470,6 @@ function remapElements(elements, oldPal, newPal) {
         if (el.style.stroke) el.style.stroke = mapDark(el.style.stroke, { isBg: false });
         if (el.style.color) el.style.color = mapDark(el.style.color, { isText: true });
       }
-      if (el.manualStyle) {
-        if (el.manualStyle.fill) el.manualStyle.fill = mapDark(el.manualStyle.fill, { isBg: true });
-        if (el.manualStyle.stroke) el.manualStyle.stroke = mapDark(el.manualStyle.stroke, { isBg: false });
-        if (el.manualStyle.color) el.manualStyle.color = mapDark(el.manualStyle.color, { isText: true });
-      }
       if (Array.isArray(el.runs)) {
         for (const run of el.runs) {
           if (run.style?.color) run.style.color = mapDark(run.style.color, { isText: true });
@@ -532,11 +528,6 @@ function remapElements(elements, oldPal, newPal) {
       if (el.style.stroke) el.style.stroke = mapper(el.style.stroke, { isBg: false });
       if (el.style.color) el.style.color = mapper(el.style.color, { isText: true });
     }
-    if (el.manualStyle) {
-      if (el.manualStyle.fill) el.manualStyle.fill = mapper(el.manualStyle.fill, { isBg: true });
-      if (el.manualStyle.stroke) el.manualStyle.stroke = mapper(el.manualStyle.stroke, { isBg: false });
-      if (el.manualStyle.color) el.manualStyle.color = mapper(el.manualStyle.color, { isText: true });
-    }
     if (Array.isArray(el.runs)) {
       for (const run of el.runs) {
         if (run.style?.color) {
@@ -551,6 +542,7 @@ function remapElements(elements, oldPal, newPal) {
 export function applyPaletteToProject(project, paletteId) {
   const entry = resolvePaletteEntry(paletteId);
   if (!entry) throw new Error('未知配色方案：' + paletteId);
+  const before = project.designChoice?.appearance;
   const oldPal = project.designChoice?.appearance?.palette || reportPalette('blue-gold');
   const newPal = entry.palette;
 
@@ -558,10 +550,14 @@ export function applyPaletteToProject(project, paletteId) {
   project.designChoice.appearance = { ...(project.designChoice.appearance || {}), palette: structuredClone(newPal), paletteId: entry.id };
 
   for (const slide of project.slides || []) {
-    remapElements(slide.elements, oldPal, newPal);
-    if (Array.isArray(slide.layoutVariants)) {
-      for (const v of slide.layoutVariants) {
-        if (Array.isArray(v?.elements)) remapElements(v.elements, oldPal, newPal);
+    for (const view of [slide, ...(slide.layoutVariants || [])]) {
+      if (!Array.isArray(view?.elements)) continue;
+      const styles = chartPaletteStyles(project, slide, view.elements, view === slide ? slide.activeLayoutId : view.id,
+        before, project.designChoice.appearance);
+      remapElements(view.elements, oldPal, newPal);
+      for (const el of view.elements) {
+        if (styles?.has(el)) el.style = styles.get(el);
+        if (el.manualStyle && el.style) Object.assign(el.style, el.manualStyle);
       }
     }
   }
