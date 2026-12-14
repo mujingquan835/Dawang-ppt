@@ -1085,20 +1085,28 @@ function pageWriter({ page, zones, theme, measurer }) {
       // In a row of equal-height modules the table opens up its rows to end level with its neighbour.
       if (h && t.height + vMargin + headH < h) t = await buildTable(Math.min(22, padY + Math.floor((h - t.height - vMargin - headH) / (2 * (rows.length + 1)))));
       const height = Math.max(t.height + vMargin + headH, h || 0);
-      const bindings = t.bindings;
+      const bindings = t.bindings, barRooms = [], bars = [];
       if (shareCol > 0) {
         const most = Math.max(...shares), colX = (i) => x + 24 - hang + columns.slice(0, i).reduce((a, c) => a + c.width, 0) + (i === 0 ? hang : 0), figureW = Math.ceil(textWidth('100.0%', size * 1.1)) + 16;
         const rBar = colorRoles(p);
         source.rows.forEach((r, i) => {
           const cell = t.elements.find((e) => e.id === `${tid}-row-row-${i + 1}-c${shareCol}`); if (!cell || totalRow(r)) return;
-          const left = cell.bounds[0], room = Math.max(40, colX(shareCol) + columns[shareCol].width - 24 - (left + figureW)), barW = Math.max(6, Math.round(room * shareOf(r) / most));
+          const left = cell.bounds[0], room = Math.max(40, colX(shareCol) + columns[shareCol].width - 24 - (left + figureW)), barW = Math.max(6, Math.round(room * shareOf(r) / (most || 1)));
+          barRooms[i] = room;
+          bars[i] = `${tid}-share-${i + 1}`;
           cell.bounds[2] = figureW;
           // Three-tone bar chart rhythm: #1 highlighted row pops with accent3 (pop), peers alternate primary & warm secondary!
           const barFill = asList(source.highlight).includes(i) ? rBar.pop : (i % 2 === 1 ? rBar.primary : rBar.secondary);
           t.elements.push({ id: `${tid}-share-${i + 1}`, type: 'shape', component: 'shareBar', bounds: [left + figureW, cell.bounds[1] + Math.round(cell.bounds[3] / 2) - 7, barW, 14], style: { fill: barFill, radius: 4 } });
         });
       }
-      return { height, elements: [panel(panelId, [x, y, w, height], true), ...(source.title ? [text(`${tid}-head`, source.title, [x + 24, y + (theme.compact ? 10 : 14), innerW, headBox], theme.roleStyle('sectionTitle', { color: readableInk(p.accent, surf), lineHeight: 1.3 }))] : []), ...t.elements], frame: panelId, module: 'capacityTable', variant: `${rows.length}-rows${shareCol > 0 ? '-share-bars' : ''}`, reason: shareCol > 0 ? '逐项对应，占比画成比例条' : '逐项对应', bindings };
+      const elements = [panel(panelId, [x, y, w, height], true), ...(source.title ? [text(`${tid}-head`, source.title, [x + 24, y + (theme.compact ? 10 : 14), innerW, headBox], theme.roleStyle('sectionTitle', { color: readableInk(p.accent, surf), lineHeight: 1.3 }))] : []), ...t.elements];
+      if (!nthTable) elements[0].tableGrid = {
+        members: elements.map(e => e.id),
+        cells: [keys.map(k => `${tid}-head-${k}`), ...rows.map(r => keys.map(k => `${tid}-row-${r.id}-${k}`))],
+        share: shareCol, room: barRooms, bars
+      };
+      return { height, elements, frame: panelId, module: 'capacityTable', variant: `${rows.length}-rows${shareCol > 0 ? '-share-bars' : ''}`, reason: shareCol > 0 ? '逐项对应，占比画成比例条' : '逐项对应', bindings };
     }
     const flowGroup = /^(flow|chain)-(\d+)$/.exec(z);
     if (flowGroup) {

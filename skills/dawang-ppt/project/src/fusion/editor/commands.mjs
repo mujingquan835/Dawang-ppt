@@ -1,3 +1,4 @@
+import { updateTable, boundTable } from "./table-data.mjs";
 import { boundLineChart } from './chart-selection.mjs';
 import { guardChartGeometry } from './chart-view.mjs';
 import { reviewCopy, copyLocked } from './chart-review.mjs';
@@ -84,13 +85,18 @@ function applyEditCommand(project, command) {
   const beforeSlide = clone(s), beforeNodes = clone(p.contentPlan.nodes), beforeEdits = p.sources.userEdits.length;
   try {
     let chartRegion, reviewPlan;
-    if (s.semanticPage?.lineChart && copyLocked(p,s) && ['text','text-runs'].includes(command.type))
+    if ((s.semanticPage?.lineChart || s.semanticPage?.table) && copyLocked(p,s) && ['text','text-runs'].includes(command.type))
       throw Error('原稿已锁定，不能修改文案');
     if (['batch-geometry','geometry'].includes(command.type) && s.semanticPage?.lineChart) {
       command = clone(command);
       guardChartGeometry(p, s, command);
     }
-    if (command.type === "chart-review") {
+    if (["table-data","table-review"].includes(command.type)) {
+      const plan = p.contentPlan.slides.find(page=>page.slideId===s.slideId);
+      const previous = clone(plan);
+      updateTable(p,s,command);
+      reviewPlan = {previous,current:clone(plan)};
+    } else if (command.type === "chart-review") {
       const plan = p.contentPlan.slides.find(page=>page.slideId===s.slideId);
       const previous = clone(plan);
       reviewCopy(p,s,command);
@@ -304,6 +310,8 @@ function applyEditCommand(project, command) {
         } else target.text = text;
         // Internal text edits are display overrides. Never feed a month or a
         // legend back through the generic semantic string replacement.
+        if (boundTable(p,s,s.elements)?.frame.tableGrid.cells.flat().includes(e.id))
+          throw Error("请双击表格修改源数据，内部编辑可调整样式");
         if (boundLineChart(p, s, s.elements)?.ids.has(e.id)) {
           for (const v of s.layoutVariants || []) {
             const label = v.elements.find(item => item.id === e.id);

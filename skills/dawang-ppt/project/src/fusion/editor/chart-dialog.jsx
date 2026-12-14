@@ -1,3 +1,4 @@
+import { TableSheet } from './table-sheet.jsx';
 import { ReviewPanel } from './review-panel.jsx';
 import { copyLocked } from './chart-review.mjs';
 import { ChartSettings } from './chart-settings.jsx';
@@ -37,17 +38,23 @@ const css = `
 @media(max-width:880px){.chart-data main{grid-template-columns:1fr}.chart-data article{max-height:32vh}}
 `;
 
-function Preview({ project, slide, plan }) {
-  const frame = plan.elements.find(e => e.id === 'lc-panel');
+function FramePreview({project,slide,elements,frame}) {
+  const members = frame.tableGrid?.members || frame.chartMemberIds;
   const [x,y,w,h] = frame.bounds;
   const style = resolveSlideStyle(slide, project);
   return <>
     <figure style={{aspectRatio:w+'/'+h}}>
       <div style={{position:'absolute',transformOrigin:'0 0',transform:'scale(calc(100cqw / '+w+'px)) translate(-'+x+'px,-'+y+'px)'}}>
-        {plan.elements.filter(e => frame.chartMemberIds.includes(e.id)).map(e =>
+        {elements.filter(e => members.includes(e.id)).map(e =>
           <SceneElement key={e.id} element={e} styleDefinition={style}/>)}
       </div>
     </figure>
+  </>;
+}
+
+function Preview({project,slide,plan}) {
+  return <>
+    <FramePreview project={project} slide={slide} elements={plan.elements} frame={plan.elements.find(e=>e.id==='lc-panel')}/>
     <b>{summarize(plan.data)}</b>
     <small>{plan.data.series.map(s => s.name + '　' + s.values.map(v => v + plan.data.unit).join('、')).join(' ｜ ')}</small>
   </>;
@@ -130,15 +137,15 @@ function Sheet({ project, slide, submit, close }) {
   </section>;
 }
 
-export function openChartData(project,slide,submit,tab) {
+export function openChartData(project,slide,submit,tab,kind) {
   if (!tab && copyLocked(project,slide)) {
     window.alert('原稿已锁定，不能修改图表数据。');
     return;
   }
-  const Editor = tab === '文案复核' ? ReviewPanel : tab ? ChartSettings : Sheet;
+  const Editor = kind==='table' ? TableSheet : tab === '文案复核' ? ReviewPanel : tab ? ChartSettings : Sheet;
   const dialog=document.createElement('dialog');
   dialog.className='chart-data';
-  dialog.setAttribute('aria-label',tab === '文案复核' ? tab : tab ? '图表设置' : '编辑图表数据');
+  dialog.setAttribute('aria-label',tab === '文案复核' ? tab : tab ? '图表设置' : kind==='table' ? '编辑表格数据' : '编辑图表数据');
   document.body.append(dialog);
   const root=createRoot(dialog);
   const stop = e => { if (dialog.contains(e.target)) e.stopPropagation(); };
@@ -148,6 +155,6 @@ export function openChartData(project,slide,submit,tab) {
     root.unmount();
     dialog.remove();
   };
-  flushSync(()=>root.render(<Editor commonCss={css} tab={tab} project={project} slide={slide} submit={submit} close={()=>dialog.close()}/>));
+  flushSync(()=>root.render(<Editor FramePreview={FramePreview} commonCss={css} tab={tab} project={project} slide={slide} submit={submit} close={()=>dialog.close()}/>));
   dialog.showModal();
 }

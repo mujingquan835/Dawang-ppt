@@ -1,3 +1,4 @@
+import { boundTable } from './table-data.mjs';
 import { openChartData } from './chart-dialog.jsx';
 import { mountSaveControls } from './save-controls.mjs';
 import { describeConflicts } from './messages.mjs';
@@ -240,21 +241,25 @@ if (seed) {
     return true;
   }
 
-  function editChart(slideId, tab) {
+  function component(p,s,els,id) {
+    const table = boundTable(p,s,els);
+    return table?.ids.has(id) ? table : boundLineChart(p,s,els);
+  }
+  function editChart(slideId, tab, kind) {
     syncInPlace();
     const slide = project.slides.find(s => s.slideId === slideId);
     openChartData(project, slide, command => {
       const result = apply(command);
       if (result.ok) {
         const updated = project.slides.find(s => s.slideId === slideId);
-        const chart = boundLineChart(project, updated, updated.elements);
+        const chart = (kind==='table'?boundTable:boundLineChart)(project, updated, updated.elements);
         insideChart = null;
         setSelectionList(chart.items.map(e => ({ slideId, elementId: e.id })));
         refreshSelection();
-        status(tab === '文案复核' ? '复核结果已记录' : tab ? '图表展示已更新，源数据保持不变' : updated.chartReviewPending ? '图表已更新，标题、指标及解读待复核' : '图表已更新，已复核的引用未变');
+        status(kind==='table' && !tab ? '表格已更新，请复核文案和合计' : tab === '文案复核' ? '复核结果已记录' : tab ? '图表展示已更新，源数据保持不变' : updated.chartReviewPending ? '图表已更新，标题、指标及解读待复核' : '图表已更新，已复核的引用未变');
       }
       return result;
-    }, tab);
+    }, tab, kind);
   }
 
   function apply(command, options = {}) {
@@ -369,7 +374,7 @@ if (seed) {
     const scale = root.getBoundingClientRect().width / 1920;
     const u = (px) => px / (scale > 0 ? scale : 1);
 
-    const chart = boundLineChart(project, slide, allElements);
+    const chart = component(project, slide, allElements, selected.elementId);
     const whole = chart && selectedList.length === chart.ids.size && selectedList.every(s => chart.ids.has(s.elementId));
     const inside = chart && insideChart && chart.ids.has(selected.elementId);
     const toggleChart = () => {
@@ -418,7 +423,8 @@ if (seed) {
         document.getElementById('deck-empty-panel')?.classList.add('is-hidden');
         const title = items.find(e => e.id === 'lc-title')?.text;
         mountInspector(document.getElementById('deck-props'), { slideId, elementId: chart.frame.id }, api,
-          { toggleChart, data: chart.data, title, edit: tab => editChart(slideId, tab), review: slide.chartReview, pending: slide.chartReviewPending });
+          { toggleChart, kind:chart.kind, data: chart.data, title, edit: tab => editChart(slideId, tab, chart.kind),
+            review: chart.kind==='table'?null:slide.chartReview, pending: chart.kind==='table'?slide.tableReviewPending:slide.chartReviewPending });
         return;
       }
       root.append(groupBox);
@@ -1060,7 +1066,7 @@ if (seed) {
     if (!slide) return [{ slideId, elementId }];
     const all = materializeElements(slide, project);
     const hit = all.find((x) => x.id === elementId);
-    const chart = boundLineChart(project, slide, all);
+    const chart = component(project, slide, all, elementId);
     if (chart?.ids.has(elementId)) {
       if (altKey || insideChart?.slideId === slideId) {
         insideChart = { slideId, ids: chart.ids };
@@ -1471,10 +1477,10 @@ if (seed) {
     const node = ev.target.closest?.('#deck [data-fusion-element]');
     if (!node || insideChart || cropEditor || !window.__canEditDeck?.()) return;
     const slide = project.slides.find(s => s.slideId === node.closest('.slide')?.dataset.slideId);
-    if (!slide || !boundLineChart(project, slide, materializeElements(slide, project))?.ids.has(node.dataset.fusionElement)) return;
+    if (!slide || !component(project, slide, materializeElements(slide, project),node.dataset.fusionElement)?.ids.has(node.dataset.fusionElement)) return;
     ev.preventDefault();
     ev.stopImmediatePropagation();
-    editChart(slide.slideId);
+    editChart(slide.slideId, undefined, component(project,slide,slide.elements,node.dataset.fusionElement)?.kind);
   }, true);
 
   document.addEventListener('dblclick', (ev) => {

@@ -181,6 +181,10 @@ function drawModernTable({ id, x, y, width, height, table, palette }) {
       }));
     });
   });
+  els[0].tableGrid = {
+    members: els.map(e => e.id),
+    cells: [cols.map((_, c) => `${id}-th-${c}`), ...rows.map((_, r) => cols.map((_, c) => `${id}-td-${r}-${c}`))]
+  };
   return els;
 }
 
