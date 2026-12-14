@@ -251,7 +251,7 @@ if (seed) {
         insideChart = null;
         setSelectionList(chart.items.map(e => ({ slideId, elementId: e.id })));
         refreshSelection();
-        status(tab ? '图表展示已更新，源数据保持不变' : '图表已更新，标题、指标及解读待复核');
+        status(tab === '文案复核' ? '复核结果已记录' : tab ? '图表展示已更新，源数据保持不变' : '图表已更新，标题、指标及解读待复核');
       }
       return result;
     }, tab);
@@ -418,7 +418,7 @@ if (seed) {
         document.getElementById('deck-empty-panel')?.classList.add('is-hidden');
         const title = items.find(e => e.id === 'lc-title')?.text;
         mountInspector(document.getElementById('deck-props'), { slideId, elementId: chart.frame.id }, api,
-          { toggleChart, data: chart.data, title, edit: tab => editChart(slideId, tab), pending: slide.chartReviewPending });
+          { toggleChart, data: chart.data, title, edit: tab => editChart(slideId, tab), review: slide.chartReview, pending: slide.chartReviewPending });
         return;
       }
       root.append(groupBox);

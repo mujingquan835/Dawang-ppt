@@ -1,3 +1,4 @@
+import { collectReview, copyLocked } from './chart-review.mjs';
 import { effectiveRule, layoutFor, checkFrame } from './chart-view.mjs';
 import { createTheme, multiLineChart, textWidth } from '../authoring/layout-kit.mjs';
 import { boundLineChart } from './chart-selection.mjs';
@@ -145,6 +146,8 @@ export function updateChart(project, slide, command) {
   const previous = structuredClone(region);
   region.bindings = data.categories.map((_, i) => ({ ref: slide.slideId + ':line-' + (i+1), elementIds: ['lc-cat-' + (i+1)] }));
   region.representation = region.module.variant = data.categories.length + '-' + (slide.semanticPage.lineChartStyle || 'line');
+  if (copyLocked(project,slide)) throw Error('原稿已锁定，不能更改图表数据');
+  slide.chartReview = collectReview(slide,data);
   slide.semanticPage.lineChart = data;
   slide.chartReviewPending = true;
   slide.elements = elements;

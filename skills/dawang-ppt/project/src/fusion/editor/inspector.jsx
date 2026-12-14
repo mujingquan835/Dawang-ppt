@@ -726,6 +726,13 @@ function mountInspector(panel, selection, api, chart = null) {
         controls.append(action);
       }
       box.append(controls);
+      if (chart.pending || chart.review?.length) {
+        const review = document.createElement('button');
+        review.className = 'fusion-action';
+        review.textContent = '文案复核';
+        review.onclick = () => chart.edit('文案复核');
+        box.append(review);
+      }
     }
     const note = document.createElement("div");
     note.style.color = "var(--ui-muted)";

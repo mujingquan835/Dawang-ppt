@@ -104,3 +104,54 @@ test('局部布局限制尺寸和锁位，其他版式保留原始位置',()=>{
   assert.match(edit(updated,{type:'geometry',elementId:'lc-panel',bounds:[200,200,1400,501]}).conflicts[0].message,/锁定/);
   assert.deepEqual(undoProject(updated).project.slides,p.slides);
 });
+
+function reviewSample() {
+  const p=sample(), s=p.slides[0];
+  const title='两个月未达标，5 月缺口最大，低于目标 16 个百分点';
+  const item={title:'5 月 · 低于目标 16 个百分点',detail:'业务调整当月达成率为 84%，6 月回升至 115%。'};
+  Object.assign(s.semanticPage,{keyLine:{text:title},focus:'16 个百分点',itemsHeading:'两次未达标的背景与改进建议',items:[item]});
+  for(const v of [s,...s.layoutVariants]) {
+    for(const [id,text] of Object.entries({title,'acts-heading':s.semanticPage.itemsHeading,'acts-title-1':item.title,'acts-detail-1':item.detail,'acts-detail-2':'预算 84%'}))
+      v.elements.push({id,text,type:'text',bounds:[0,0,500,50],style:{}});
+  }
+  return p;
+}
+const changeMay=p=>edit(p,{type:'chart-data',draft:pasteCells(draft,1,1,'104')});
+test('月报按位置复核，保留原因，撤销还原引用和重点',()=>{
+  const p=changeMay(reviewSample()).project,s=p.slides[0];
+  assert.deepEqual(s.chartReview.map(r=>r.id),['title','acts-heading','acts-title-1','acts-detail-1']);
+  assert.equal(s.chartReview[0].suggestion,'仅 2 月未达标，低于目标 8 个百分点');
+  assert.equal(s.chartReview[3].suggestion,null);
+  const cmd={type:'chart-review',elementId:'title',action:'accept'};
+  const q=edit(p,cmd).project;
+  assert.equal(q.slides[0].semanticPage.focus,'8 个百分点');
+  assert.equal(q.slides[0].semanticPage.items[0].detail,s.semanticPage.items[0].detail);
+  assert.deepEqual(undoProject(q).project.slides,p.slides);
+  assert.equal(edit(q,cmd).ok,false);
+  assert.equal(edit(p,{...cmd,elementId:'acts-detail-1'}).ok,false);
+  const kept=edit(p,{...cmd,action:'keep'}).project;
+  assert.deepEqual(kept.slides[0].elements,s.elements);
+});
+test('锁稿拒绝数据、复核写入及直接改字，允许查看和保留',()=>{
+  for(const mode of ['layout-only','locked-copy']){
+    const p=changeMay(reviewSample()).project;
+    if(mode==='layout-only')p.requirements.copyMode=mode;
+    else p.slides[0].semanticPage.copyMode=mode;
+    assert.equal(changeMay(p).ok,false);
+    for(const action of ['accept','edit','keep'])
+      assert.equal(edit(p,{type:'chart-review',action,elementId:'title',text:'替换'}).ok,action==='keep');
+    assert.equal(edit(p,{type:'text',elementId:'title',text:'替换'}).ok,false);
+  }
+});
+test('并列和全达标按实计算，人工版式差异不覆盖，单位变更只核对',()=>{
+  const p=reviewSample();
+  const change=d=>edit(p,{type:'chart-data',draft:d}).project.slides[0].chartReview[0];
+  assert.equal(change(pasteCells(draft,1,1,'92')).suggestion,'2 个月未达标，2 月、5 月缺口最大，低于目标 8 个百分点');
+  assert.equal(change(pasteCells(draft,0,1,'101\n104')).suggestion,'各月均达标');
+  assert.equal(change({...draft,unit:'元'}).suggestion,null);
+  const q=changeMay(p).project;
+  const el=q.slides[0].layoutVariants[1].elements.find(e=>e.id==='title');
+  el.text='人工精修';
+  assert.equal(edit(q,{type:'chart-review',action:'accept',elementId:'title'}).ok,false);
+  assert.equal(el.text,'人工精修');
+});

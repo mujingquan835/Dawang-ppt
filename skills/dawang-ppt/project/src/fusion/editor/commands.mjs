@@ -1,5 +1,6 @@
 import { boundLineChart } from './chart-selection.mjs';
 import { guardChartGeometry } from './chart-view.mjs';
+import { reviewCopy, copyLocked } from './chart-review.mjs';
 import { updateChart, updateChartView } from './chart-data.mjs';
 import { hasPageDesignContract } from '../authoring/content-model.mjs';
 import {validImageCrop} from '../scene/image-crop.mjs';
@@ -75,12 +76,19 @@ function applyEditCommand(project, command) {
   const e = deriveSlideElements(s, style).find((e2) => e2.id === command.elementId);
   const beforeSlide = clone(s), beforeNodes = clone(p.contentPlan.nodes), beforeEdits = p.sources.userEdits.length;
   try {
-    let chartRegion;
+    let chartRegion, reviewPlan;
+    if (s.semanticPage?.lineChart && copyLocked(p,s) && ['text','text-runs'].includes(command.type))
+      throw Error('原稿已锁定，不能修改文案');
     if (['batch-geometry','geometry'].includes(command.type) && s.semanticPage?.lineChart) {
       command = clone(command);
       guardChartGeometry(p, s, command);
     }
-    if (command.type === "chart-view") {
+    if (command.type === "chart-review") {
+      const plan = p.contentPlan.slides.find(page=>page.slideId===s.slideId);
+      const previous = clone(plan);
+      reviewCopy(p,s,command);
+      reviewPlan = {previous,current:clone(plan)};
+    } else if (command.type === "chart-view") {
       updateChartView(p, s, command);
     } else if (command.type === "chart-data") {
       chartRegion = updateChart(p, s, command);
@@ -346,7 +354,7 @@ function applyEditCommand(project, command) {
     if (result.some((e2) => !e2.bounds.every(Number.isFinite))) throw new Error("Invalid derived bounds");
     p.sources.userEdits.push({ slideId: s.slideId, elementId: command.elementId, objectId: o?.objectId, type: command.type });
     const changedNodes = Object.keys({ ...beforeNodes, ...p.contentPlan.nodes }).filter((id) => JSON.stringify(beforeNodes[id]) !== JSON.stringify(p.contentPlan.nodes[id]));
-    p.editorState.history.push({ kind: "edit-patch-v1", ...(chartRegion ? { chartRegion } : {}), slideId: s.slideId, before: { slide: beforeSlide, nodes: Object.fromEntries(changedNodes.map((id) => [id, beforeNodes[id] ?? null])), editCount: beforeEdits }, after: { slide: clone(s), nodes: Object.fromEntries(changedNodes.map((id) => [id, p.contentPlan.nodes[id] ?? null])), editCount: p.sources.userEdits.length }, userEdit: clone(p.sources.userEdits.at(-1)) });
+    p.editorState.history.push({ kind: "edit-patch-v1", ...(reviewPlan ? {reviewPlan} : {}), ...(chartRegion ? { chartRegion } : {}), slideId: s.slideId, before: { slide: beforeSlide, nodes: Object.fromEntries(changedNodes.map((id) => [id, beforeNodes[id] ?? null])), editCount: beforeEdits }, after: { slide: clone(s), nodes: Object.fromEntries(changedNodes.map((id) => [id, p.contentPlan.nodes[id] ?? null])), editCount: p.sources.userEdits.length }, userEdit: clone(p.sources.userEdits.at(-1)) });
     if (p.editorState.history.length > 80) p.editorState.history.shift();
     p.editorState.redo = [];
     p.revision = revision();
@@ -358,6 +366,10 @@ function applyEditCommand(project, command) {
 }
 function restorePatch(p, record, direction) {
   const value = record[direction];
+  if (record.reviewPlan) {
+    const index=p.contentPlan.slides.findIndex(s=>s.slideId===record.slideId);
+    p.contentPlan.slides[index]=clone(record.reviewPlan[direction==='before'?'previous':'current']);
+  }
   if (record.chartRegion) {
     const regions = p.contentPlan.slides.find(s => s.slideId === record.slideId).regions;
     regions[regions.findIndex(r => r.zoneId === 'lineChart')] = clone(record.chartRegion[direction === 'before' ? 'previous' : 'current']);

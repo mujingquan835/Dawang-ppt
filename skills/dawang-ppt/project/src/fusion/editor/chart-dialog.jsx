@@ -1,3 +1,5 @@
+import { ReviewPanel } from './review-panel.jsx';
+import { copyLocked } from './chart-review.mjs';
 import { ChartSettings } from './chart-settings.jsx';
 import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -129,10 +131,14 @@ function Sheet({ project, slide, submit, close }) {
 }
 
 export function openChartData(project,slide,submit,tab) {
-  const Editor = tab ? ChartSettings : Sheet;
+  if (!tab && copyLocked(project,slide)) {
+    window.alert('原稿已锁定，不能修改图表数据。');
+    return;
+  }
+  const Editor = tab === '文案复核' ? ReviewPanel : tab ? ChartSettings : Sheet;
   const dialog=document.createElement('dialog');
   dialog.className='chart-data';
-  dialog.setAttribute('aria-label',tab ? '图表设置' : '编辑图表数据');
+  dialog.setAttribute('aria-label',tab === '文案复核' ? tab : tab ? '图表设置' : '编辑图表数据');
   document.body.append(dialog);
   const root=createRoot(dialog);
   const stop = e => { if (dialog.contains(e.target)) e.stopPropagation(); };

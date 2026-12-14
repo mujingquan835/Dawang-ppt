@@ -94,6 +94,7 @@ function mergeProjectSlidesPreservingEdits(baseProject, incomingProject, rawPage
     ...incomingProject,
     requirements: {
       ...incomingProject.requirements,
+      ...(baseProject.requirements?.copyMode ? {copyMode:baseProject.requirements.copyMode} : {}),
       projectId: baseProject.requirements?.projectId || incomingProject.requirements.projectId,
       title: isPartialPatch ? (baseProject.requirements?.title || incomingProject.requirements.title) : incomingProject.requirements.title,
     },
@@ -237,6 +238,7 @@ function buildLightweightScaffold(outline, paletteId) {
 
   return {
     requirements: {
+      ...(outline.copyMode ? { copyMode: outline.copyMode } : {}),
       projectId: outline.projectId,
       title: outline.title,
       audience: outline.audience || '管理层与团队',
