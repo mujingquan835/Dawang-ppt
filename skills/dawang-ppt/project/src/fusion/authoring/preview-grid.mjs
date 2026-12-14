@@ -8,7 +8,7 @@ import { chromium } from 'playwright-core';
 
 const DEFAULT_CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
-export async function renderPreviewGrid({ htmlFile, previewFile, chrome = DEFAULT_CHROME }) {
+export async function renderPreviewGrid({ htmlFile, previewFile, zoom, chrome = DEFAULT_CHROME }) {
   const start = performance.now();
   const absHtml = path.resolve(htmlFile);
   const absPreview = path.resolve(previewFile);
@@ -36,21 +36,27 @@ export async function renderPreviewGrid({ htmlFile, previewFile, chrome = DEFAUL
 
     const count = await page.evaluate(() => window.__getVisibleSlides().length);
     const slideBuffers = [];
-    const overflows = [];
+    const overflows = [], views = [], details = [];
 
     for (let i = 0; i < count; i++) {
       await page.evaluate((idx) => window.go(idx, { force: true }), i);
       await page.waitForTimeout(60);
 
       // Quick real-DOM overflow check
-      const pageOverflows = await page.evaluate((idx) => {
+      const audit = await page.evaluate(({idx,review}) => {
         const slide = document.querySelector('#deck > .slide.active');
         const root = slide?.querySelector('.fusion-root');
-        if (!root) return [];
+        if (!root) return {issues:[],view:{}};
         const issues = [];
+        const labels = [], texts = [];
         for (const el of root.querySelectorAll('[data-element-type="text"]')) {
           const fs = parseFloat(getComputedStyle(el).fontSize) || 20;
-          const over = el.scrollHeight - el.clientHeight;
+          if (review && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden') {
+            texts.push(el.innerText);
+            const point = el.dataset.fusionElement?.match(/-vl-1-(\d+)$/);
+            if (point) labels.push({index:Number(point[1]),size:fs});
+          }
+          const over = Math.max(el.scrollHeight - el.clientHeight, review ? el.scrollWidth - el.clientWidth : 0);
           // Ignore harmless single-line CJK font metric descender overhang (< 0.45em and <= 12px)
           if (over > Math.max(12, fs * 0.45)) {
             issues.push({
@@ -62,12 +68,21 @@ export async function renderPreviewGrid({ htmlFile, previewFile, chrome = DEFAUL
             });
           }
         }
-        return issues;
-      }, i);
-      overflows.push(...pageOverflows);
+        const max = Math.max(...labels.map(l=>l.size));
+        const hot = labels.filter(l=>l.size===max).map(l=>l.index);
+        const heading = review ? root.querySelector('[data-fusion-element="title"]')?.innerText : undefined;
+        return {issues,view:{id:slide.dataset.slideId,heading,texts,text:texts.join(' '),hot}};
+      }, {idx:i,review:!!zoom});
+      overflows.push(...audit.issues);
+      if (zoom) views.push(audit.view);
 
       const buf = await page.screenshot({ type: 'png', clip: { x: 0, y: 0, width: 1920, height: 1080 } });
       slideBuffers.push(buf);
+      if (zoom?.includes(i+1)) {
+        const file = absPreview + '.page-' + (i+1) + '.png';
+        fs.writeFileSync(file,buf);
+        details.push({page:i+1,file});
+      }
     }
 
     if (slideBuffers.length === 1) {
@@ -117,6 +132,7 @@ export async function renderPreviewGrid({ htmlFile, previewFile, chrome = DEFAUL
       previewFile: absPreview,
       slides: count,
       overflows,
+      ...(zoom ? {views,details} : {}),
       previewMs: Math.round(performance.now() - start),
     };
   } finally {

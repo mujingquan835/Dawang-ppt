@@ -11,6 +11,7 @@ import { saveProject, loadProject } from '../project/store.mjs';
 import { writePortableDeckHtml } from '../shell/page.jsx';
 import { exportProjectPptxHeadless } from '../export/pptx.mjs';
 import { reportPalette } from './report-palettes.mjs';
+import { reviewDraft, checkRender } from './finished-review.mjs';
 import { renderPreviewGrid } from './preview-grid.mjs';
 import { attachLayoutVariants } from './layout-variants.mjs';
 import { normalizeAndLintOutline } from './outline-normalizer.mjs';
@@ -288,6 +289,7 @@ export async function fastBuildDeck({
   fontFamily = 'Source Han Sans SC',
   displayFamily = 'YouSheBiaoTiHei',
   workspaceDir,
+  depth, restoreBase = false, repairDraft = false,
   baseFile = null,
   mergeFromHtml = null,
   onlySlides = null,
@@ -296,7 +298,7 @@ export async function fastBuildDeck({
   const phases = {};
   const absInput = path.resolve(inputFile);
   const inputDir = path.dirname(absInput);
-  const raw = JSON.parse(fs.readFileSync(absInput, 'utf8'));
+  let raw = JSON.parse(fs.readFileSync(absInput, 'utf8'));
   let baseOutline = null;
   if (baseFile) {
     if (!Array.isArray(raw.pages) || !raw.pages.length) throw new Error('--base 仅支持有 pages 的非空大纲输入');
@@ -305,6 +307,18 @@ export async function fastBuildDeck({
         baseOutline.pages.some(page => !page || typeof page !== 'object' || Array.isArray(page))) {
       throw new Error('--base 需要包含非空 pages 的原始大纲');
     }
+  }
+  let review;
+  if ((restoreBase || repairDraft) && !depth) throw Error('自动修正需要 --depth');
+  if (depth) {
+    if (!raw.pages?.length || mergeFromHtml || onlySlides || !previewFile)
+      throw Error('--depth 仅用于完整大纲且需要 --preview，局部返工沿用原路径');
+    if (restoreBase && baseFile && fs.realpathSync(baseFile) === fs.realpathSync(absInput))
+      throw Error('需要独立原稿');
+    const {outline, ...result} = reviewDraft(raw,baseOutline,depth,restoreBase,repairDraft);
+    review = result;
+    raw = outline;
+    if (review.blocked) return {ok:false, review, error:'成稿复核存在未解决的差异，未写入输出'};
   }
   let baseHtmlProject = null;
   if (mergeFromHtml) {
@@ -358,10 +372,10 @@ export async function fastBuildDeck({
     };
     // Stop before composing, saving a revision, or touching any output.
     if (baseComparison?.pages.some(page => page.status === 'locked-violation')) {
-      return { ok: false, mode: 'fast-build-node', outlineLint: outlineLintInfo, error: '锁稿违规，已停止构建，未写入输出' };
+      return { ok: false, mode: 'fast-build-node', ...(review ? {review} : {}), outlineLint: outlineLintInfo, error: '锁稿违规，已停止构建，未写入输出' };
     }
     if (lintReport.reportPlan?.blocked) {
-      return { ok: false, mode: 'fast-build-node', outlineLint: outlineLintInfo, error: '材料去向或必讲证据缺失，已停止构建，未写入输出' };
+      return { ok: false, mode: 'fast-build-node', ...(review ? {review} : {}), outlineLint: outlineLintInfo, error: '材料去向或必讲证据缺失，已停止构建，未写入输出' };
     }
     const inheritedProjectId = lintedOutline.projectId
       || baseHtmlProject?.requirements?.projectId
@@ -498,12 +512,21 @@ export async function fastBuildDeck({
     previewResult = await renderPreviewGrid({
       htmlFile: absOut,
       previewFile: path.resolve(previewFile),
+      zoom: review?.zoom,
     });
     phases.previewMs = previewResult.previewMs;
+    if (review) {
+      review.renderIssues = checkRender(review,previewResult);
+      review.blocked = review.renderIssues.length > 0;
+      review.observed = previewResult.views.map(({id,hot})=>({id,hot}));
+      delete previewResult.views;
+    }
   }
 
   return {
-    ok: true,
+    ok: !review?.blocked,
+    ...(review ? {review} : {}),
+    ...(review?.blocked ? {error:'预览复核未通过，输出仅供诊断，禁止交付'} : {}),
     mode: 'fast-build-node',
     projectId: project.requirements.projectId,
     revision: project.revision,

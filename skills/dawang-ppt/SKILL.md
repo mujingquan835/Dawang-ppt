@@ -4,11 +4,11 @@ description: 整理多源汇报材料（散图、历史参考PPT、粗版草稿P
 ---
 # Dawang-PPT（多源整合 · 版式解耦大纲 · 极速出稿手册）
 
-> **核心效率原则**：禁止翻读引擎源码（如 `report-deck.mjs`/`fast-build.mjs`/`authoring-api.md`），禁止自己写 Python 脚本解析表格或图片，禁止自己写 Playwright 截图脚本。**本手册已包含全部命令与完整 JSON 字段，严格按以下 3 步闭环，4–6 个回合内高质量交稿。**
+> **核心效率原则**：禁止翻读引擎源码（如 `report-deck.mjs`/`fast-build.mjs`/`authoring-api.md`），禁止自己写 Python 脚本解析表格或图片，禁止自己写 Playwright 截图脚本。**本手册已包含全部命令与完整 JSON 字段，严格按以下 3 步闭环，按实际风险控制返工次数。**
 
 ---
 
-## 三步极速闭环（默认唯一主路径）
+## 三步制作与复核
 
 ### 第 1 步：多源角色感知摄取（1 条命令 + 读 1 份简报 + 看 1 张拼图）
 
@@ -55,11 +55,11 @@ node <skill>/scripts/dawang.mjs ingest "<散图或文档目录>" --draft "<粗�
   向用户呈现 `outline-plan.md`（含每页结论、信息关系组件、绑定短 ID、负载评估与可升维组件建议，**不固定死板几何版式**）；用户确认后运行下方 `fast:build`，沿用同一份原大纲进行核对。
 - **模式 B（用户已提供现成自由文本大纲 + 素材时 — 去版式化转译）**：
   保留用户大纲的**章节顺序、核心结论与事实数字**，剥离其中僵化的固定位置/图形指令，将各页信息关系准确映射为引擎原生模块（`data` / `breakdown` / `funnel` / `hub` / `compare` / `periods` / `flows` / `table` / `items` 等 35 套模块），并用 `outline:lint` 预检通过后出稿。
-- **模式 C（默认极速直出 — 仅产出单个离线 HTML）**：
-  写出 `outline.json` 后直接一条命令产出 **单个离线可编辑 HTML** 以及 **单张全稿总览图**（`--preview`）和实时 DOM 溢出检查（`fast:build` 内部会自动执行短 ID 解析与大纲清洗）。**默认不再附带生成 `.pptx` 文件**，用户可在 HTML 工作台右上角随时点击「导出 → 导出 PPTX」按需本地下载（仅当用户明确要求同时交付 `.pptx` 文件时，才额外追加 `--pptx "<输出.pptx>"`）：
+- **模式 C（完整大纲直出 — 仅产出单个离线 HTML）**：
+  写出 `outline.json` 后直接一条命令产出 **单个离线可编辑 HTML** 以及 **全稿总览图**（`--preview`）和实时 DOM 溢出检查（`fast:build` 内部会自动执行短 ID 解析与大纲清洗）。**默认不再附带生成 `.pptx` 文件**，用户可在 HTML 工作台右上角随时点击「导出 → 导出 PPTX」按需本地下载（仅当用户明确要求同时交付 `.pptx` 文件时，才额外追加 `--pptx "<输出.pptx>"`）：
 
 ```bash
-node <skill>/scripts/dawang.mjs fast:build "<临时目录>/outline.json" "<输出.html>" --preview "<临时目录>/preview.png"
+node <skill>/scripts/dawang.mjs fast:build "<临时目录>/outline.json" "<输出.html>" --depth standard --preview "<临时目录>/preview.png"
 ```
 
 有独立原始大纲时，在 `fast:build` 命令追加 `--base "<原大纲.json>"`。保留原件，不能拿修改后的输入充当原稿。检查 `outlineLint.baseComparison` 和 `warnings`。普通变动须向用户说明并复核，已识别的锁稿违规会在写文件前停止，先纠正再构建，不能删掉参数绕过。缺少原大纲时说明“未核对原稿”。`--merge-from` 用于保留已有 HTML 的编辑状态，不能替代原大纲。预检仍需人工复核整页遗漏、表格对应关系、追踪与图表点值、图注。
@@ -74,13 +74,15 @@ node <skill>/scripts/dawang.mjs fast:build "<临时目录>/outline.json" "<输�
 
 ---
 
-### 第 3 步：单图目检与极速交付（最多返工 1 轮）
+### 第 3 步：复核成稿并修正
+
+完整新稿按[制作深度与成稿评审](references/fusion/finished-review.md)执行。赶时间选 fast，未指定的完整汇报先用 standard，需要逐页推敲时选 fine。版本名描述画面，例如「数据图表版」。听众、内容取舍和制作深度分别说明。
 
 1. 检查第 2 步 stdout 中的 `preview.overflows`（应为空数组 `[]`）及 `compose.sparse` / `compose.loose`。
-2. `read_file` **只读 1 次** `<临时目录>/preview.png`，做两项核查：
+2. `read_file` **先看** `<临时目录>/preview.png`，做两项核查：
    - **视觉与版面硬伤**：文字是否截断/重叠、数字与单位是否清晰、图片裁切是否切掉人脸/核心文字、页面是否过空（如下方悬空缺收束条、矩形框偏单薄）或相邻页完全雷同。
    - **五秒阅读顺序与去重检查**：先看第一眼主结论/主数字、第二眼能否在主图里立刻找到支撑证据；若标题、导语、徽标或底条在重复同一件事，删去冗余复读，把空间留给差值、转折或异常（与增量修饰边界分工：**重复的删，偏空缺收束的才在基础内容不变前提下做增量补充**）。
-3. **无硬伤直接交付**；仅在发现硬伤（溢出、错图、裁切严重、重复复读或留白失衡/框内过空）时，**用 `edit_file` 局部修改 `outline.json`（禁止整份重写；若是留白偏空，只在不改动原稿基础内容的前提下增量补底条或框内一句收束）**重跑一次 `fast:build` 并复查 `preview.png`（**最多修 1 轮，严禁反复微调刷回合**）。
+3. 看 review.findings、review.renderIssues 和对应大图。按事实、内容、逻辑、版面、偏好分别处理。有依据且允许修改就主动改，重建后复查相同证据和相邻页。硬伤未解决就说明阻塞，不能因轮次用尽交付。纯喜好不要触发返工。
 
 ---
 

@@ -143,12 +143,16 @@ async function main(args = process.argv.slice(2)) {
    return;
   }
   if(mode==='fast:build'){
-   if(!input||!output)throw Error('Usage: fast:build <outline.json|authored.json|deck-project.json> <output.html> [--base <base-outline.json>] [--pptx <output.pptx>] [--preview <overview.png>] [--pack <material-pack.json>] [--merge-from <existing.html>] [--only <id1,id2>] [--palette <id>] [--font <bodyFont>] [--title-font <displayFont>] [--workspace <dir>]');
+   if(!input||!output)throw Error('Usage: fast:build <outline.json|authored.json|deck-project.json> <output.html> [--depth fast|standard|fine] [--restore-base|--repair-draft] [--base <base-outline.json>] [--pptx <output.pptx>] [--preview <overview.png>] [--pack <material-pack.json>] [--merge-from <existing.html>] [--only <id1,id2>] [--palette <id>] [--font <bodyFont>] [--title-font <displayFont>] [--workspace <dir>]');
    const flag=name=>args.includes(name)?args[args.indexOf(name)+1]:undefined;
    if(args.includes('--merge-from') && (!flag('--merge-from') || flag('--merge-from').startsWith('--'))) throw Error('--merge-from 缺少底稿路径');
    if(args.includes('--base') && (!flag('--base') || flag('--base').startsWith('--'))) throw Error('--base 缺少原大纲路径');
    const onlyRaw=flag('--only');
+   if(args.includes('--depth') && !flag('--depth')) throw Error('--depth 缺少制作深度');
    const r=await fastBuildDeck({
+    depth:flag('--depth'),
+    restoreBase:args.includes('--restore-base'),
+    repairDraft:args.includes('--repair-draft'),
     baseFile:flag('--base')&&absolute(flag('--base')),
     inputFile:absolute(input),
     outFile:absolute(output),
