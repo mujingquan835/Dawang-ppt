@@ -502,3 +502,55 @@ for (const mode of [undefined, 'layout-only', 'locked-copy']) {
     assert.ok(!ambiguous.warnings.some(w => w.code === 'base-metric-changed'));
   });
 }
+
+test('fast:build --base 在写入前阻止锁稿违规，保留旧稿和工作区', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dawang-base-lock-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = name => path.join(dir, name);
+  const write = (name, value) => fs.writeFileSync(file(name), JSON.stringify(value));
+  const base = { title: '经营简报', copyMode: 'locked-copy', pages: [{
+    id: 'p1', role: 'analysis', keyLine: '年度营收', data: [{ label: '预计增量', value: '6.8', unit: '万' }],
+  }] };
+  const next = structuredClone(base);
+  next.pages[0].data[0].label = '实际增量';
+  const run = (...args) => spawnSync(process.execPath, [cli, 'fast:build', file('next.json'), file('out.html'),
+    '--workspace', file('ws'), ...args], { encoding: 'utf8' });
+  const compare = () => run('--base', file('base.json'));
+  write('base.json', base);
+  write('next.json', next);
+  fs.writeFileSync(file('out.html'), '手工编辑保留');
+  const blocked = compare();
+  assert.equal(blocked.status, 1, blocked.stderr);
+  assert.match(blocked.stderr, /p1.*data\[0\].label.*预计增量.*实际增量/);
+  const failed = JSON.parse(blocked.stdout);
+  assert.equal(failed.ok, false);
+  assert.equal(failed.outlineLint.baseComparison.pages[0].status, 'locked-violation');
+  assert.equal(fs.readFileSync(file('out.html'), 'utf8'), '手工编辑保留');
+  assert.equal(fs.existsSync(file('ws')), false);
+
+  delete next.copyMode;
+  write('next.json', next);
+  assert.equal(compare().status, 1, '新稿遗漏模式也要保留原稿锁定');
+  assert.match(run('--base').stderr, /--base/);
+  write('base.json', { pages: [] });
+  assert.match(compare().stderr, /--base/);
+  assert.equal(fs.readFileSync(file('out.html'), 'utf8'), '手工编辑保留');
+
+  write('base.json', base);
+  write('next.json', base);
+  const good = compare();
+  assert.equal(good.status, 0, good.stderr);
+  assert.equal(JSON.parse(good.stdout).outlineLint.baseComparison.pages[0].status, 'preserved');
+  const missing = run();
+  assert.equal(missing.status, 0, missing.stderr);
+  assert.match(missing.stderr, /未核对原稿/);
+  assert.equal(JSON.parse(missing.stdout).outlineLint.baseComparison, null);
+
+  delete base.copyMode;
+  write('base.json', base);
+  write('next.json', next);
+  const review = compare();
+  assert.equal(review.status, 0, review.stderr);
+  assert.equal(JSON.parse(review.stdout).outlineLint.baseComparison.pages[0].status, 'drift-warning');
+  assert.match(review.stderr, /请复核指标/);
+});

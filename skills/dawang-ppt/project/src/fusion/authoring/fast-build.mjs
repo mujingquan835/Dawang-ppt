@@ -286,6 +286,7 @@ export async function fastBuildDeck({
   fontFamily = 'Source Han Sans SC',
   displayFamily = 'YouSheBiaoTiHei',
   workspaceDir,
+  baseFile = null,
   mergeFromHtml = null,
   onlySlides = null,
 } = {}) {
@@ -294,6 +295,15 @@ export async function fastBuildDeck({
   const absInput = path.resolve(inputFile);
   const inputDir = path.dirname(absInput);
   const raw = JSON.parse(fs.readFileSync(absInput, 'utf8'));
+  let baseOutline = null;
+  if (baseFile) {
+    if (!Array.isArray(raw.pages) || !raw.pages.length) throw new Error('--base 仅支持有 pages 的非空大纲输入');
+    baseOutline = JSON.parse(fs.readFileSync(baseFile, 'utf8'));
+    if (!Array.isArray(baseOutline?.pages) || !baseOutline.pages.length ||
+        baseOutline.pages.some(page => !page || typeof page !== 'object' || Array.isArray(page))) {
+      throw new Error('--base 需要包含非空 pages 的原始大纲');
+    }
+  }
   let baseHtmlProject = null;
   if (mergeFromHtml) {
     const basePath = path.resolve(mergeFromHtml);
@@ -319,6 +329,7 @@ export async function fastBuildDeck({
   if (Array.isArray(raw.pages)) {
     // Pre-compose normalizer: resolve IMG-XX / TBL-XX short IDs, strip duplicate numberings, auto-fill pct & focus
     const { outline: lintedOutline, report: lintReport } = normalizeAndLintOutline(raw, {
+      baseOutline,
       packFile,
       baseDir: inputDir,
     });
@@ -328,7 +339,9 @@ export async function fastBuildDeck({
     const enrichmentNotes = (lintReport.pages || [])
       .filter((p) => p.enrichmentNote)
       .map((p) => ({ page: p.id, pageNo: p.pageNo, note: p.enrichmentNote }));
+    const baseComparison = lintReport.baseComparison ?? null;
     outlineLintInfo = {
+      baseComparison,
       packFile: lintReport.packFile,
       resolvedPhotos: lintReport.resolvedPhotosCount,
       resolvedTables: lintReport.resolvedTablesCount,
@@ -340,6 +353,10 @@ export async function fastBuildDeck({
       ...(selectionNotes.length ? { selectionNotes } : {}),
       ...(enrichmentNotes.length ? { enrichmentNotes } : {}),
     };
+    // Stop before composing, saving a revision, or touching any output.
+    if (baseComparison?.pages.some(page => page.status === 'locked-violation')) {
+      return { ok: false, mode: 'fast-build-node', outlineLint: outlineLintInfo, error: '锁稿违规，已停止构建，未写入输出' };
+    }
     const inheritedProjectId = lintedOutline.projectId
       || baseHtmlProject?.requirements?.projectId
       || prevWorkspaceProject?.requirements?.projectId;

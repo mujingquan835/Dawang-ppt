@@ -149,7 +149,11 @@ function compareOutlineAgainstBase(baseOutline, nextOutline, warnings) {
 
     const baseSnap = collectPageCopySnapshot(basePage);
     const nextSnap = collectPageCopySnapshot(nextPage);
-    const copyLocked = ['layout-only', 'locked-copy'].includes(String(nextPage?.copyMode || deckCopyMode));
+    // A revision cannot silently relax a lock in the supplied original.
+    const lockMode = [basePage?.copyMode || baseOutline.copyMode, nextPage?.copyMode || deckCopyMode]
+      .map(mode => String(mode || '').trim())
+      .find(mode => mode === 'layout-only' || mode === 'locked-copy');
+    const copyLocked = Boolean(lockMode);
     const additions = [];
     const modifiedFields = [];
 
@@ -231,7 +235,7 @@ function compareOutlineAgainstBase(baseOutline, nextOutline, warnings) {
       warnings.push({
         page: pid,
         code: 'locked-copy-modified',
-        message: `第 ${pageNo} 页 (${pid}) 处于 ${nextPage?.copyMode || deckCopyMode}（文案不变）模式，但检测到正文文字相对原大纲有变动`,
+        message: `第 ${pageNo} 页 (${pid}) 处于 ${lockMode}（文案不变）模式，但检测到正文文字相对原大纲有变动`,
       });
     }
 

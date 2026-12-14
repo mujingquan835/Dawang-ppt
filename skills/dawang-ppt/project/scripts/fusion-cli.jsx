@@ -142,11 +142,13 @@ async function main(args = process.argv.slice(2)) {
    return;
   }
   if(mode==='fast:build'){
-   if(!input||!output)throw Error('Usage: fast:build <outline.json|authored.json|deck-project.json> <output.html> [--pptx <output.pptx>] [--preview <overview.png>] [--pack <material-pack.json>] [--merge-from <existing.html>] [--only <id1,id2>] [--palette <id>] [--font <bodyFont>] [--title-font <displayFont>] [--workspace <dir>]');
+   if(!input||!output)throw Error('Usage: fast:build <outline.json|authored.json|deck-project.json> <output.html> [--base <base-outline.json>] [--pptx <output.pptx>] [--preview <overview.png>] [--pack <material-pack.json>] [--merge-from <existing.html>] [--only <id1,id2>] [--palette <id>] [--font <bodyFont>] [--title-font <displayFont>] [--workspace <dir>]');
    const flag=name=>args.includes(name)?args[args.indexOf(name)+1]:undefined;
    if(args.includes('--merge-from') && (!flag('--merge-from') || flag('--merge-from').startsWith('--'))) throw Error('--merge-from 缺少底稿路径');
+   if(args.includes('--base') && (!flag('--base') || flag('--base').startsWith('--'))) throw Error('--base 缺少原大纲路径');
    const onlyRaw=flag('--only');
    const r=await fastBuildDeck({
+    baseFile:flag('--base')&&absolute(flag('--base')),
     inputFile:absolute(input),
     outFile:absolute(output),
     pptxFile:flag('--pptx')&&absolute(flag('--pptx')),
@@ -161,6 +163,13 @@ async function main(args = process.argv.slice(2)) {
     displayFamily:flag('--title-font')||'YouSheBiaoTiHei',
     workspaceDir:flag('--workspace')&&absolute(flag('--workspace'))
    });
+   if(r.outlineLint){
+    if(!r.outlineLint.baseComparison) console.error('未提供 --base，未核对原稿。');
+    for(const warning of r.outlineLint.warnings){
+     if(warning.code.startsWith('base-') || warning.code==='locked-copy-modified') console.error(warning.message);
+    }
+   }
+   if(!r.ok){console.error(r.error);process.exitCode=1;}
    console.log(JSON.stringify(r,null,2));
    return;
   }

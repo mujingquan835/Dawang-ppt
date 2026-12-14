@@ -47,10 +47,10 @@ node <skill>/scripts/dawang.mjs ingest "<散图或文档目录>" --draft "<粗�
   写出 `outline.json` 后运行大纲预检，生成人类可读的**版式解耦大纲评审表**（含节奏配比与高阶组件升维建议）供用户确认；若需自动采纳高置信度组件升维可加 `--apply-upgrades --write`：
   ```bash
   node <skill>/scripts/dawang.mjs outline:lint "<临时目录>/outline.json" --md "<临时目录>/outline-plan.md"
-  # 对用户定稿或原版大纲做增量修饰时，可追加 --base 校验基础内容与核心数值零丢失
+  # 对用户定稿或原版大纲做增量修饰时，有原始 JSON 大纲时追加 --base 核对已支持的字段
   node <skill>/scripts/dawang.mjs outline:lint "<临时目录>/outline.json" --base "<原大纲.json>" --md "<临时目录>/outline-plan.md"
   ```
-  向用户呈现 `outline-plan.md`（含每页结论、信息关系组件、绑定短 ID、负载评估与可升维组件建议，**不固定死板几何版式**）；用户确认后直接运行下方 `fast:build`，**零转译失真直出成品**。
+  向用户呈现 `outline-plan.md`（含每页结论、信息关系组件、绑定短 ID、负载评估与可升维组件建议，**不固定死板几何版式**）；用户确认后运行下方 `fast:build`，沿用同一份原大纲进行核对。
 - **模式 B（用户已提供现成自由文本大纲 + 素材时 — 去版式化转译）**：
   保留用户大纲的**章节顺序、核心结论与事实数字**，剥离其中僵化的固定位置/图形指令，将各页信息关系准确映射为引擎原生模块（`data` / `breakdown` / `funnel` / `hub` / `compare` / `periods` / `flows` / `table` / `items` 等 35 套模块），并用 `outline:lint` 预检通过后出稿。
 - **模式 C（默认极速直出 — 仅产出单个离线 HTML）**：
@@ -59,6 +59,8 @@ node <skill>/scripts/dawang.mjs ingest "<散图或文档目录>" --draft "<粗�
 ```bash
 node <skill>/scripts/dawang.mjs fast:build "<临时目录>/outline.json" "<输出.html>" --preview "<临时目录>/preview.png"
 ```
+
+有独立原始大纲时，在 `fast:build` 命令追加 `--base "<原大纲.json>"`。保留原件，不能拿修改后的输入充当原稿。检查 `outlineLint.baseComparison` 和 `warnings`。普通变动须向用户说明并复核，已识别的锁稿违规会在写文件前停止，先纠正再构建，不能删掉参数绕过。缺少原大纲时说明“未核对原稿”。`--merge-from` 用于保留已有 HTML 的编辑状态，不能替代原大纲。预检仍需人工复核整页遗漏、表格对应关系、追踪与图表点值、图注。
 
 - **模式 D（局部增量返工 — 100% 保留人工精修与配色）**：
   当用户已在 HTML 工作台中手工微调过部分页面，要求“其余不变，只改第 3 页并在第 3 页后补一页”时，只需写出仅含目标修改页或新增页（新增页可设 `"after": "p3"`）的局部 `patch-outline.json`，加上 `--merge-from`（或配合 `--only p3,p_new`）：
