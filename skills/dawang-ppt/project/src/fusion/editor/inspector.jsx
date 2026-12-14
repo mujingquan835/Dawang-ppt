@@ -714,8 +714,18 @@ function mountInspector(panel, selection, api, chart = null) {
       const edit = document.createElement("button");
       edit.className = "fusion-action";
       edit.textContent = "数据";
-      edit.onclick = chart.edit;
+      edit.onclick = () => chart.edit();
       box.append(heading, name, summary, edit);
+      const controls = document.createElement('div');
+      controls.style.cssText = 'display:grid;grid-template-columns:repeat(3,1fr);gap:6px';
+      for (const tab of ['样式','重点','布局']) {
+        const action = document.createElement('button');
+        action.className = 'fusion-action';
+        action.textContent = tab;
+        action.onclick = () => chart.edit(tab);
+        controls.append(action);
+      }
+      box.append(controls);
     }
     const note = document.createElement("div");
     note.style.color = "var(--ui-muted)";

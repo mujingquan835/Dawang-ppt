@@ -1,3 +1,4 @@
+import { ChartSettings } from './chart-settings.jsx';
 import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
@@ -127,10 +128,11 @@ function Sheet({ project, slide, submit, close }) {
   </section>;
 }
 
-export function openChartData(project,slide,submit) {
+export function openChartData(project,slide,submit,tab) {
+  const Editor = tab ? ChartSettings : Sheet;
   const dialog=document.createElement('dialog');
   dialog.className='chart-data';
-  dialog.setAttribute('aria-label','编辑图表数据');
+  dialog.setAttribute('aria-label',tab ? '图表设置' : '编辑图表数据');
   document.body.append(dialog);
   const root=createRoot(dialog);
   const stop = e => { if (dialog.contains(e.target)) e.stopPropagation(); };
@@ -140,6 +142,6 @@ export function openChartData(project,slide,submit) {
     root.unmount();
     dialog.remove();
   };
-  flushSync(()=>root.render(<Sheet project={project} slide={slide} submit={submit} close={()=>dialog.close()}/>));
+  flushSync(()=>root.render(<Editor commonCss={css} tab={tab} project={project} slide={slide} submit={submit} close={()=>dialog.close()}/>));
   dialog.showModal();
 }

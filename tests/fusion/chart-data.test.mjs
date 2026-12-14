@@ -67,3 +67,40 @@ test('内部改字不触碰源值，重绘冲突须确认，任一版绑定损�
   assert.match(edit(p,{...cmd,confirmDiscardOverrides:true}).conflicts[0].message,/绑定/);
   assert.deepEqual(p.slides[0].semanticPage.lineChart,data);
 });
+
+test('展示切换不改源数据，隐藏轴后仍能重绘，手动和自动重点可来回切换',()=>{
+  const original=sample();
+  const view={rule:{mode:'max'},manual:'2月',style:{axis:false,type:'combo',dash:true,primary:'#102030'}};
+  const run=(p,v)=> {
+    const result=edit(p,{type:'chart-view',view:v});
+    assert.ok(result.ok,JSON.stringify(result.conflicts));
+    return result.project;
+  };
+  const p=run(original,view);
+  assert.deepEqual(p.slides[0].semanticPage,original.slides[0].semanticPage);
+  assert.equal(p.slides[0].chartReviewPending,undefined);
+  for(const v of p.slides[0].layoutVariants){
+    const get=id=>v.elements.find(e=>e.id==='lc-'+id);
+    assert.ok(get('band-1') && get('cb-1') && !get('cat-1'));
+    assert.equal(get('seg-1').style.stroke,'#102030');
+    assert.equal(get('seg-1').style.strokeDash,'dash');
+  }
+  const changed=edit(p,{type:'chart-data',draft:pasteCells(draft,1,1,'132%')});
+  assert.ok(changed.ok,JSON.stringify(changed.conflicts));
+  const restored=run(changed.project,{rule:{mode:'max'}});
+  assert.ok(restored.slides[0].elements.find(e=>e.id==='lc-band-2'));
+  assert.ok(restored.slides[0].elements.find(e=>e.id==='lc-cat-2'));
+  assert.ok(restored.slides[0].chartReviewPending);
+});
+
+test('局部布局限制尺寸和锁位，其他版式保留原始位置',()=>{
+  const p=sample();
+  const apply=bounds=>edit(p,{type:'chart-view',view:{layouts:{classic:{auto:[96,176,1728,501],bounds,locked:true}}}});
+  assert.ok(!apply([96,176,500,501]).ok);
+  assert.ok(!apply([960,176,1728,501]).ok);
+  const updated=apply([200,176,1400,501]).project;
+  assert.equal(updated.slides[0].elements[0].bounds[0],200);
+  assert.equal(updated.slides[0].layoutVariants[1].elements[0].bounds[0],96);
+  assert.match(edit(updated,{type:'geometry',elementId:'lc-panel',bounds:[200,200,1400,501]}).conflicts[0].message,/锁定/);
+  assert.deepEqual(undoProject(updated).project.slides,p.slides);
+});

@@ -15,8 +15,11 @@ export function boundLineChart(project, slide, elements) {
   const members = frame?.chartMemberIds;
   if (frame?.component !== 'multiLineChart' || !Array.isArray(members) || members[0] !== frame.id || members.length < 2) return null;
   const ids = new Set(members);
+  const hidden = slide.chartView?.style?.axis === false ? frame.hiddenCategoryIds : null;
+  if (hidden && (!Array.isArray(hidden) || hidden.length !== labels.length ||
+      labels.some((id, i) => id !== hidden[i] || ids.has(id) || elements.some(e => e.id === id)))) return null;
   const items = elements.filter(e => ids.has(e.id));
   if (ids.size !== members.length || items.length !== ids.size || new Set(items.map(e => e.id)).size !== ids.size ||
-      new Set(labels).size !== labels.length || labels.some(id => !id || id === frame.id || !ids.has(id))) return null;
+      new Set(labels).size !== labels.length || labels.some(id => !id || id === frame.id || (!hidden && !ids.has(id)))) return null;
   return { frame, ids, items, data };
 }

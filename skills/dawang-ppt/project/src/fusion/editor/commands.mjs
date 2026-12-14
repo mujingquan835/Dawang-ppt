@@ -1,5 +1,6 @@
 import { boundLineChart } from './chart-selection.mjs';
-import { updateChart } from './chart-data.mjs';
+import { guardChartGeometry } from './chart-view.mjs';
+import { updateChart, updateChartView } from './chart-data.mjs';
 import { hasPageDesignContract } from '../authoring/content-model.mjs';
 import {validImageCrop} from '../scene/image-crop.mjs';
 import { validateTextRuns, runsText } from '../authoring/text-runs.mjs';
@@ -75,7 +76,13 @@ function applyEditCommand(project, command) {
   const beforeSlide = clone(s), beforeNodes = clone(p.contentPlan.nodes), beforeEdits = p.sources.userEdits.length;
   try {
     let chartRegion;
-    if (command.type === "chart-data") {
+    if (['batch-geometry','geometry'].includes(command.type) && s.semanticPage?.lineChart) {
+      command = clone(command);
+      guardChartGeometry(p, s, command);
+    }
+    if (command.type === "chart-view") {
+      updateChartView(p, s, command);
+    } else if (command.type === "chart-data") {
       chartRegion = updateChart(p, s, command);
     } else if (command.type === "batch-geometry") {
       const updates = Array.isArray(command.updates) ? command.updates : [];

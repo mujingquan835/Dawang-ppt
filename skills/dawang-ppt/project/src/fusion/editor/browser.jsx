@@ -240,7 +240,7 @@ if (seed) {
     return true;
   }
 
-  function editChart(slideId) {
+  function editChart(slideId, tab) {
     syncInPlace();
     const slide = project.slides.find(s => s.slideId === slideId);
     openChartData(project, slide, command => {
@@ -251,10 +251,10 @@ if (seed) {
         insideChart = null;
         setSelectionList(chart.items.map(e => ({ slideId, elementId: e.id })));
         refreshSelection();
-        status('图表已更新，标题、指标及解读待复核');
+        status(tab ? '图表展示已更新，源数据保持不变' : '图表已更新，标题、指标及解读待复核');
       }
       return result;
-    });
+    }, tab);
   }
 
   function apply(command, options = {}) {
@@ -418,7 +418,7 @@ if (seed) {
         document.getElementById('deck-empty-panel')?.classList.add('is-hidden');
         const title = items.find(e => e.id === 'lc-title')?.text;
         mountInspector(document.getElementById('deck-props'), { slideId, elementId: chart.frame.id }, api,
-          { toggleChart, data: chart.data, title, edit: () => editChart(slideId), pending: slide.chartReviewPending });
+          { toggleChart, data: chart.data, title, edit: tab => editChart(slideId, tab), pending: slide.chartReviewPending });
         return;
       }
       root.append(groupBox);

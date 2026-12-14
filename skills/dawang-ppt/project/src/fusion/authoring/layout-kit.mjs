@@ -1,3 +1,4 @@
+import { chartFocus } from './chart-focus.mjs';
 import { textElement, imageElement, lineElement } from './elements.mjs';
 import { pickIcon, iconElements } from './icons.mjs';
 import { readImageBytesSize } from '../export/ir-collect.mjs';
@@ -2749,7 +2750,7 @@ export function groupedBarChart({ id, x, y, width, height, title = '', unit = ''
 }
 
 // Explicit actual vs constant target. Never infer the task from title text.
-function targetPlot({ id, decimals, theme, elements, emphasis, categories, series, unit, variant, x, y, w, h }) {
+function targetPlot({ id, view, decimals, theme, elements, emphasis, categories, series, unit, variant, x, y, w, h }) {
   const valid = categories.length >= 2 && categories.length <= 12 && new Set(categories).size === categories.length &&
     series.length === 2 && series[1]?.dashed && !series[0]?.dashed && ['%', '元', '万元', '亿元', ''].includes(unit) &&
     series.every(s => Array.isArray(s?.values) && s.values.length === categories.length &&
@@ -2758,20 +2759,18 @@ function targetPlot({ id, decimals, theme, elements, emphasis, categories, serie
     throw new Error('lineChart.emphasis 需要 2–12 个不重复类别、同单位实绩和固定虚线目标，两组非负数字需与类别一一对应');
   }
   const values = series[0].values, target = series[1].values[0];
-  const range = emphasis.mode === 'range-end';
-  const start = categories.indexOf(emphasis.from), end = categories.indexOf(emphasis.to);
-  if (range ? start < 0 || end <= start : emphasis.mode !== 'shortfall') {
-    throw new Error('lineChart.emphasis 请指定 shortfall 或按类别顺序指定 range-end 的 from、to');
-  }
+  const { main, secondary, start, end } = chartFocus(categories, values, target, emphasis);
+  const range = start >= 0;
   const p = theme.palette, r = colorRoles(p), surf = p.surface || '#FFFFFF';
   const muted = p.muted || '#64748B', context = mixHexLocal(r.primary, surf, 0.55);
-  const bars = variant === 'bars';
+  const combo = variant === 'combo', bars = variant === 'bars' || combo;
   const tick = Math.max(5, Math.ceil((Math.max(target, ...values) - Math.min(bars ? 0 : target, ...values)) / 50) * 10);
   const low = bars ? 0 : Math.max(0, Math.floor(Math.min(target, ...values) / tick) * tick - tick / 2);
   const high = Math.ceil(Math.max(target, ...values) / tick) * tick + tick / 2;
   const format = v => (decimals == null ? String(v) : v.toFixed(decimals)) + unit;
   const gutter = Math.max(76, Math.min(220, Math.ceil(textWidth(format(target), 19) * 1.1) + 10));
   const step = (w - gutter) / categories.length;
+  if (step < 90 || h < 230) throw Error('图表空间不足，请增大宽高或减少留白');
   const X = i => Math.round(x + gutter + step * (i + 0.5));
   const Y = v => Math.round(y + 14 + (high - v) * (h - 36) / (high - low));
   const line = (key, from, to, stroke, strokeWidth, dash = false) => elements.push(lineElement({
@@ -2781,7 +2780,7 @@ function targetPlot({ id, decimals, theme, elements, emphasis, categories, serie
     const axisLabel = key === 'target' || key.startsWith('tick-');
     const available = axisLabel ? gutter - 8 : step - 6;
     const needed = Math.ceil(textWidth(text, size) * 1.08);
-    const width = Math.max(size >= 24 ? 120 : 82, Math.min(available, needed));
+    const width = Math.min(axisLabel ? Infinity : available, Math.max(size >= 24 ? 120 : 82, Math.min(available, needed)));
     const fontSize = needed > width ? Math.max(14, Math.floor(size * width / needed)) : size;
     elements.push(textElement({
       id: id + '-' + key, text, bounds: [cx - width / 2, cy - size * 0.65, width, size * 1.3],
@@ -2790,20 +2789,20 @@ function targetPlot({ id, decimals, theme, elements, emphasis, categories, serie
   };
   const band = (key, first, last, fill) => elements.push({ type: 'shape', id: id + '-' + key,
     bounds: [X(first) - step * 0.43, y, X(last) - X(first) + step * 0.86, h], style: { fill, radius: 10 } });
-  const worst = Math.min(target, ...values);
-  const isMain = i => range ? i === end : values[i] < target && values[i] === worst;
+  const isMain = i => main.has(i);
   const outside = i => range && (i < start || i > end);
-  if (range) band('range', start, end, mixHexLocal(r.primary, surf, 0.93));
+  if (range) band('range', start, end, view.band || mixHexLocal(r.primary, surf, 0.93));
   else values.forEach((v, i) => {
-    if (v < target) band('band-' + (i + 1), i, i, mixHexLocal(r.pop, surf, v === worst ? 0.87 : 0.94));
+    if (isMain(i) || secondary.has(i)) band('band-' + (i + 1), i, i,
+      view.band || mixHexLocal(r.pop, surf, isMain(i) ? 0.87 : 0.94));
   });
   const axis = (v, isTarget) => {
     const key = isTarget ? 'target' : 'tick-' + v;
-    line(key + '-line', [x + gutter, Y(v)], [x + w, Y(v)], isTarget ? muted : p.line || '#E2E6EE', isTarget ? 2.5 : 1, isTarget);
-    label(key, format(v), x + gutter / 2 - 5, Y(v), isTarget ? 19 : 16, isTarget ? p.ink : muted, isTarget ? 800 : 500);
+    if (isTarget || view.grid !== false) line(key + '-line', [x + gutter, Y(v)], [x + w, Y(v)], isTarget ? view.targetColor || muted : p.line || '#E2E6EE', isTarget ? 2.5 : 1, isTarget && view.targetDash !== false);
+    if (isTarget || view.axis !== false) label(key, format(v), x + gutter / 2 - 5, Y(v), isTarget ? 19 : 16, isTarget ? p.ink : muted, isTarget ? 800 : 500);
   };
   for (let v = Math.ceil(low / tick) * tick; v <= high; v += tick) {
-    if (Math.abs(Y(v) - Y(target)) > 26) axis(v, false);
+    if (view.target === false || Math.abs(Y(v) - Y(target)) > 26) axis(v, false);
   }
   if (variant === 'area') {
     const path = values.map((v, i) => `L ${X(i) - x} ${Y(v) - y}`).join(' ');
@@ -2815,22 +2814,25 @@ function targetPlot({ id, decimals, theme, elements, emphasis, categories, serie
     if (bars) {
       const color = isMain(i) ? r.pop : outside(i) ? context : r.primary;
       const width = Math.min(104, step * 0.78);
-      if (v > 0) elements.push({ type: 'shape', id: id + '-cb-' + (i + 1),
-        bounds: [X(i) - width / 2, Y(v), width, Y(0) - Y(v)], style: { fill: color, radius: 4 } });
-    } else if (i) {
-      const strong = range && i > start && i <= end;
-      line('seg-' + i, [X(i - 1), Y(values[i - 1])], [X(i), Y(v)], range && !strong ? context : r.primary, strong ? 6 : 4);
+      if (v > 0 && Y(0) > Y(v)) elements.push({ type: 'shape', id: id + '-cb-' + (i + 1),
+        bounds: [X(i) - width / 2, Y(v), width, Y(0) - Y(v)], style: { fill: combo ? mixHexLocal(color, surf, 0.72) : color, radius: 4 } });
     }
   });
-  axis(target, true);
+  values.forEach((v, i) => {
+    if ((!bars || combo) && i) {
+      const strong = range && i > start && i <= end;
+      line('seg-' + i, [X(i - 1), Y(values[i - 1])], [X(i), Y(v)], range && !strong ? context : r.primary, strong ? 6 : 4, view.dash);
+    }
+  });
+  if (view.target !== false) axis(target, true);
   values.forEach((v, i) => {
     const n = i + 1, cx = X(i), cy = Y(v);
     const hot = isMain(i);
-    const compare = !range && v < target && !hot;
+    const compare = secondary.has(i);
     const active = hot || compare;
     const ink = active ? readableInk(r.pop, surf) : outside(i) ? muted : p.ink;
-    if (active && v !== target) line('gap-' + n, [cx, Y(target)], [cx, cy], r.pop, hot ? 3 : 2, true);
-    if (!bars) {
+    if (view.gap !== false && view.target !== false && active && v !== target) line('gap-' + n, [cx, Y(target)], [cx, cy], r.pop, hot ? 3 : 2, true);
+    if (!bars || combo) {
       const radius = hot ? 11 : compare ? 8 : 5;
       const stroke = active ? r.pop : outside(i) ? context : r.primary;
       elements.push({ type: 'shape', id: id + '-dot-1-' + n, shape: 'ellipse',
@@ -2841,12 +2843,24 @@ function targetPlot({ id, decimals, theme, elements, emphasis, categories, serie
     const below = v < target && (!bars || Y(0) - cy > size * 1.3 + 14);
     const onBar = hot ? r.onPop : outside(i) ? readableInk(p.ink, context) : r.onPrimary;
     const offset = (below ? 1 : -1) * (size * 0.65 + (hot ? 13 : 9));
-    label('vl-1-' + n, format(v), cx, cy + offset, size, bars && below ? onBar : ink, active ? 900 : 600);
-    label('cat-' + n, String(categories[i]), cx, y + h + 17, active ? 20 : 17, active ? ink : muted, active ? 800 : 500);
+    if (view.labels !== false) label('vl-1-' + n, format(v), cx, cy + offset, size, bars && !combo && below ? onBar : ink, active ? 900 : 600);
+    if (view.axis !== false) label('cat-' + n, String(categories[i]), cx, y + h + 17, active ? 20 : 17, active ? ink : muted, active ? 800 : 500);
   });
 }
 
-export function multiLineChart({ id, x, y, width, height, title = '', unit = '', badge = '', categories = [], series = [], emphasis, decimals, theme, variant = 'line' }) {
+export function multiLineChart({ id, x, y, width, height, title = '', unit = '', badge = '', categories = [], series = [], emphasis, decimals, theme, variant = 'line', view = {} }) {
+  if (emphasis) {
+    const palette = { ...theme.palette };
+    if (view.primary) palette.primary = view.primary;
+    if (view.highlight) palette.pop = view.highlight;
+    if (view.background) {
+      palette.surface = view.background;
+      palette.ink = readableInk(palette.ink, palette.surface, 4.5);
+      palette.muted = readableInk(palette.muted, palette.surface);
+      if (!view.primary) palette.primary = readableInk(palette.primary || palette.accent, palette.surface);
+    }
+    theme = { ...theme, palette };
+  }
   const p = theme.palette, r = colorRoles(p);
   const cats = (Array.isArray(categories) ? categories : []).slice(0, 12);
   const sers = (Array.isArray(series) ? series : []).slice(0, 3).map((s, si) => ({
@@ -2865,7 +2879,7 @@ export function multiLineChart({ id, x, y, width, height, title = '', unit = '',
   const muted = p.muted || (p.dark ? '#94A3B8' : '#64748B');
   const serCol = (s, si) => (s.tone === 'pop' ? r.pop : s.tone === 'muted' ? muted : s.tone === 'secondary' ? r.secondary : si === 0 ? r.primary : r.pop);
 
-  const pad = isCompact ? 18 : 26;
+  const pad = view.padding ?? (isCompact ? 18 : 26);
   const headH = 44;
   const natural = isCompact ? 360 : 440;
   const h = Math.max(natural, height || 0);
@@ -2883,10 +2897,11 @@ export function multiLineChart({ id, x, y, width, height, title = '', unit = '',
     elements.push(textElement({ id: `${id}-bdg-tx`, text: badge, bounds: [rx + 6, headY + 7, bW - 12, 20], style: theme.font(13, { fontWeight: 700, color: r.pop, textAlign: 'center', lineHeight: 1.2 }) }));
     rx -= 16;
   }
-  for (let si = sers.length - 1; si >= 0; si--) {
+  for (let si = view.legend === false ? -1 : sers.length - 1; si >= 0; si--) {
+    if (si === 1 && view.target === false) continue;
     const lw = Math.ceil(textWidth(sers[si].name, 14) * 1.15) + 22;
     rx -= lw;
-    elements.push(lineElement({ id: `${id}-lgd-${si + 1}`, from: [rx, headY + 17], to: [rx + 14, headY + 17], style: { stroke: serCol(sers[si], si), strokeWidth: 3, ...(sers[si].dashed ? { strokeDash: 'dash' } : {}) } }));
+    elements.push(lineElement({ id: `${id}-lgd-${si + 1}`, from: [rx, headY + 17], to: [rx + 14, headY + 17], style: { stroke: (si ? view.targetColor : view.primary) || serCol(sers[si], si), strokeWidth: 3, ...((si ? view.targetDash ?? sers[si].dashed : view.dash ?? sers[si].dashed) ? { strokeDash: 'dash' } : {}) } }));
     elements.push(textElement({ id: `${id}-lgt-${si + 1}`, text: sers[si].name, bounds: [rx + 18, headY + 7, lw - 18, 20], style: theme.font(14, { fontWeight: 400, color: muted, lineHeight: 1.2 }) }));
     rx -= 14;
   }
@@ -2895,7 +2910,9 @@ export function multiLineChart({ id, x, y, width, height, title = '', unit = '',
   const labelH = 34;
   const plotH = h - (plotTop - y) - pad - labelH;
   if (emphasis) {
-    targetPlot({ id, decimals, theme, elements, emphasis, categories, series, unit, variant, x: x + pad, y: plotTop, w: iw, h: plotH });
+    targetPlot({ id, view, decimals, theme, elements, emphasis, categories, series, unit, variant, x: x + pad, y: plotTop, w: iw, h: plotH });
+    // Keep the category binding keys while their labels are intentionally omitted.
+    if (view.axis === false) elements[0].hiddenCategoryIds = categories.map((_, i) => id + '-cat-' + (i + 1));
     elements[0].chartMemberIds = elements.map(e => e.id);
     return { elements, height: h };
   }

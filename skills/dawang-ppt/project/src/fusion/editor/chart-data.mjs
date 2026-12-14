@@ -1,3 +1,4 @@
+import { effectiveRule, layoutFor, checkFrame } from './chart-view.mjs';
 import { createTheme, multiLineChart, textWidth } from '../authoring/layout-kit.mjs';
 import { boundLineChart } from './chart-selection.mjs';
 
@@ -70,20 +71,30 @@ export function summarize(data) {
 }
 
 // Render against the original and edited data at the same frame. Never read values from labels.
-export function planChart(project, slide, draft) {
+export function planChart(project, slide, draft, view = slide.chartView || {}) {
   const old = slide.semanticPage.lineChart;
-  const data = parseDraft(old, draft);
+  const data = draft ? parseDraft(old, draft) : old;
   const conflicts = new Set();
   const theme = createTheme(project.designChoice.appearance);
   const changedOrder = JSON.stringify(old.categories) !== JSON.stringify(data.categories);
   function render(elements, layout) {
     const chart = boundLineChart(project, slide, elements);
     if (!chart || chart.frame.id !== 'lc-panel') throw Error(layout + ' 图表绑定不完整，未修改任何版式');
-    const [x,y,width,height] = chart.frame.bounds;
+    const previous = layoutFor(slide, slide.chartView, layout);
+    const next = layoutFor(slide, view, layout);
+    const bounds = next.bounds || previous.auto || chart.frame.bounds;
+    if (next.bounds || previous.auto) checkFrame(bounds, elements, chart.ids);
     const variant = layout === 'lc-bars' ? 'bars' : ['lc-area','lc-exec'].includes(layout) ? 'area' : slide.semanticPage.lineChartStyle || 'line';
-    const draw = source => multiLineChart({ ...source, theme, id:'lc', variant, x,y,width,height }).elements;
-    const base = new Map(draw(old).map(e => [e.id,e]));
-    const output = draw(data);
+    function draw(source, settings, position, [x,y,width,height]) {
+      const style = { ...settings?.style, padding: position.padding };
+      if (style.padding != null && (!Number.isFinite(style.padding) || style.padding < 8 || style.padding > 96))
+        throw Error('留白范围为 8–96 像素');
+      if (style.type && !['line','area','bars','combo'].includes(style.type)) throw Error('暂不支持此图形');
+      return multiLineChart({ ...source, theme, id:'lc', variant: style.type || variant, x,y,width,height,
+        emphasis: effectiveRule(source,settings), view:style }).elements;
+    }
+    const base = new Map(draw(old, slide.chartView, previous, chart.frame.bounds).map(e => [e.id,e]));
+    const output = draw(data, view, next, bounds);
     if (output.some(e => e.type === 'text' && e.id !== 'lc-title' && textWidth(e.text, e.style.fontSize) > e.bounds[2]))
       throw Error('标签过长，请缩短类别、调整单位或减少显示小数位');
     const byId = new Map(output.map(e => [e.id,e]));
@@ -92,7 +103,8 @@ export function planChart(project, slide, draft) {
       const prev = base.get(current.id), next = byId.get(current.id);
       if (JSON.stringify(current) === JSON.stringify(prev)) continue;
       if (current.id === 'lc-title' && old.unit === data.unit) {
-        Object.assign(next, current);
+        const adjusted = next.bounds.map((v,i) => v + current.bounds[i] - prev.bounds[i]);
+        Object.assign(next, current, {bounds: adjusted});
         continue;
       }
       // Explicit style edits survive a redraw if their target still exists.
@@ -115,6 +127,15 @@ export function planChart(project, slide, draft) {
   const elements = render(slide.elements, slide.activeLayoutId);
   const layoutVariants = slide.layoutVariants.map(v => ({ ...v, elements: render(v.elements, v.id) }));
   return { data, elements, layoutVariants, conflicts: [...conflicts] };
+}
+
+export function updateChartView(project, slide, command) {
+  const view = structuredClone(command.view);
+  const { elements, layoutVariants, conflicts } = planChart(project,slide,null,view);
+  if (conflicts.length && !command.confirmDiscardOverrides) throw Error('重绘影响人工修改：' + conflicts.join('、'));
+  slide.chartView = view;
+  slide.elements = elements;
+  slide.layoutVariants = layoutVariants;
 }
 
 export function updateChart(project, slide, command) {

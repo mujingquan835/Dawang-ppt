@@ -49,3 +49,28 @@ test('区间末点可以不是最后一月，类别不匹配或缺数拒绝猜�
   assert.throws(() => draw({ mode: 'range-end', from: '7月', to: '春季' }), /from、to/);
   assert.throws(() => draw({ mode: 'shortfall' }, 'line', values.slice(1)), /一一对应/);
 });
+
+test('动态规则处理并列、严格连续增长、无超额与关闭重点',()=>{
+  const pick=(mode,actual)=>Object.keys(draw({mode},'line',actual)).filter(k=>k.startsWith('band-'));
+  assert.deepEqual(pick('max',values.with(0,126)),['band-1','band-12']);
+  assert.deepEqual(pick('min',values),['band-5']);
+  assert.deepEqual(pick('excess',values),['band-12']);
+  assert.deepEqual(pick('excess',values.map(()=>100)),[]);
+  assert.deepEqual(pick('off',values),[]);
+  assert.ok(!draw({mode:'growth'},'line',values.map(()=>102)).range);
+  const growth=draw({mode:'growth'},'line',[1,2,3,1,1,2,3,2,2,5,6,4]);
+  assert.ok(growth.range);
+  assert.equal(growth['vl-1-11'].style.fontSize,30);
+  assert.throws(()=>draw({mode:'manual',category:'春季'}),/不存在/);
+});
+
+test('图例、网格、轴、目标线和标签可独立隐藏，底色和重点色可覆盖',()=>{
+  const {elements}=multiLineChart({id:'lc',x:96,y:176,width:1728,height:501,theme:createTheme({palette}),
+    unit:'%',categories:values.map(String),emphasis:{mode:'min'},series:[{values},{values:values.map(()=>100),dashed:true}],
+    view:{labels:false,axis:false,grid:false,target:false,legend:false,highlight:'#008866',band:'#e1ffee',background:'#fafafa'}});
+  const get=id=>elements.find(e=>e.id==='lc-'+id);
+  assert.equal(get('panel').style.fill,'#fafafa');
+  assert.equal(get('dot-1-5').style.fill,'#008866');
+  assert.equal(get('band-5').style.fill,'#e1ffee');
+  assert.ok(!elements.some(e=>/^lc-(?:lg|vl|cat|tick|target|gap)/.test(e.id)));
+});

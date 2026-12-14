@@ -75,6 +75,21 @@ test('月报图表在离线工作台整组选中，内部编辑可退出，绑�
   await page.locator('#fusion-undo').click();
   assert.deepEqual((await read()).slides[0].semanticPage.lineChart, slide.semanticPage.lineChart);
 
+  await element('lc-panel').click({ position: { x: 10, y: 10 } });
+  const settings = page.getByRole('dialog', { name: '图表设置' });
+  await panel.getByText('重点', { exact: true }).click();
+  await settings.getByLabel('自动规则').selectOption('range-end');
+  assert.match(await settings.innerText(), /7月 至 12月/);
+  await settings.getByText('应用', { exact: true }).click();
+  const closing = (await read()).slides[0];
+  assert.deepEqual(closing.semanticPage, slide.semanticPage);
+  assert.ok(closing.layoutVariants.every(v => v.elements.some(e => e.id === 'lc-range')));
+  await panel.getByText('布局', { exact: true }).click();
+  await settings.getByLabel('宽度').fill('500');
+  assert.ok(await settings.getByText('应用', { exact: true }).isDisabled());
+  await settings.getByText('取消', { exact: true }).click();
+  assert.deepEqual((await read()).slides[0], closing);
+
   const resolve = () => boundLineChart(project, slide, slide.elements);
   const { frame } = resolve();
   const region = project.contentPlan.slides[0].regions.find(r => r.zoneId === 'lineChart');
