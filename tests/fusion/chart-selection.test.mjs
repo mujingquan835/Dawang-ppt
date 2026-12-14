@@ -42,6 +42,9 @@ test('月报图表在离线工作台整组选中，内部编辑可退出，绑�
     assert.match(await panel.innerText(), /折线图/);
   }
   await element('lc-vl-1-5').dblclick();
+  const dialog = page.getByRole("dialog", { name: "编辑图表数据" });
+  assert.equal(await dialog.count(), 1);
+  await dialog.getByText("取消").click();
   assert.equal(await page.locator('#deck [contenteditable=true]').count(), 0);
   await panel.getByText('进入内部编辑', { exact: true }).click();
   await element('lc-title').click();
@@ -50,6 +53,27 @@ test('月报图表在离线工作台整组选中，内部编辑可退出，绑�
   assert.equal(await box.getAttribute('data-chart'), 'lc-panel');
   assert.deepEqual(await read(), project);
   assert.equal(await page.locator('#fusion-save-state[data-state=dirty]').count(), 0);
+
+  await panel.getByText('数据', { exact: true }).click();
+  const cell = dialog.getByLabel('第5行第2列');
+  await cell.fill('');
+  assert.ok(await dialog.getByText('应用', { exact: true }).isDisabled());
+  await cell.fill('104%');
+  assert.match(await dialog.innerText(), /最大缺口 2月 8 个百分点/);
+  assert.deepEqual(await read(), project);
+  await dialog.getByText('应用', { exact: true }).click();
+  const updated = (await read()).slides[0];
+  assert.equal(updated.semanticPage.lineChart.series[0].values[4], 104);
+  assert.ok(updated.chartReviewPending);
+  for (const v of updated.layoutVariants) {
+    const get = id => v.elements.find(e => e.id === id);
+    assert.equal(get('lc-vl-1-5').text, '104%');
+    assert.ok(get('lc-gap-2') && !get('lc-gap-5'));
+    assert.equal(get('lc-target').text, '100%');
+    assert.ok((get('lc-dot-1-5') || get('lc-cb-5')).bounds[1] < get('lc-target-line').bounds[1]);
+  }
+  await page.locator('#fusion-undo').click();
+  assert.deepEqual((await read()).slides[0].semanticPage.lineChart, slide.semanticPage.lineChart);
 
   const resolve = () => boundLineChart(project, slide, slide.elements);
   const { frame } = resolve();

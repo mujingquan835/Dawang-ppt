@@ -128,6 +128,12 @@ export function mountDeckPanel(container, api) {
   pageTitle.className = "deck-panel-sec-title";
   pageTitle.innerHTML = `<span>当前页面</span><span>第 ${slideIdx + 1} / ${slides.length} 页 · 16:9</span>`;
   pageSec.append(pageTitle);
+  if (slide?.chartReviewPending) {
+    const reminder = document.createElement("div");
+    reminder.textContent = "待复核：图表数据已变更，标题、指标和解读未同步。";
+    reminder.style.cssText = "color:#91440c;background:#fff4de;padding:8px;border-radius:6px";
+    pageSec.append(reminder);
+  }
 
   const bgEl = slide?.elements?.find((x) => x.type === "shape" && Array.isArray(x.bounds) && x.bounds[0] <= 2 && x.bounds[1] <= 2 && x.bounds[2] >= 1916 && x.bounds[3] >= 1076);
   const currentBg = bgEl?.style?.fill || project.designChoice?.appearance?.palette?.bg || "#FFFFFF";
@@ -705,11 +711,15 @@ function mountInspector(panel, selection, api, chart = null) {
       name.textContent = title || data.title || "未命名图表";
       const summary = document.createElement("div");
       summary.textContent = [data.categories.length + " 个类别", data.series.length + " 个系列", data.unit && "单位 " + data.unit].filter(Boolean).join(" · ");
-      box.append(heading, name, summary);
+      const edit = document.createElement("button");
+      edit.className = "fusion-action";
+      edit.textContent = "数据";
+      edit.onclick = chart.edit;
+      box.append(heading, name, summary, edit);
     }
     const note = document.createElement("div");
     note.style.color = "var(--ui-muted)";
-    note.textContent = data ? "数据只读。进入内部编辑后，点击图中元素可调整文字和样式。" : "内部编辑仅修改显示内容，改数字不会更新数据或点位。";
+    note.textContent = data ? (chart.pending ? "待复核：图表数据已变更，标题、指标和解读未同步。" : "双击图表编辑数据。进入内部编辑可调整文字和样式。") : "内部编辑仅修改显示内容，改数字不会更新数据或点位。";
     box.append(button, note);
     if (!sameTarget && scrollHost) scrollHost.scrollTop = 0;
     if (data) return;

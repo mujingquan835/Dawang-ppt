@@ -1,0 +1,132 @@
+import { createTheme, multiLineChart, textWidth } from '../authoring/layout-kit.mjs';
+import { boundLineChart } from './chart-selection.mjs';
+
+export function chartDraft(data) {
+  return {
+    names: data.series.map(s => s.name), unit: data.unit, decimals: data.decimals ?? '',
+    rows: data.categories.map((c, i) => [c, ...data.series.map(s => String(s.values[i]))]),
+  };
+}
+
+export function pasteCells(draft, row, col, text) {
+  const cells = text.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n').map(r => r.split('\t'));
+  if (cells.some(r => r.length !== cells[0].length)) throw Error('粘贴的各行列数不一致');
+  if (col + cells[0].length > draft.names.length + 1 || row + cells.length > 12)
+    throw Error('粘贴超出表格，最多 12 行，请检查起始位置及系列数');
+  const rows = draft.rows.map(r => r.slice());
+  cells.forEach((values, i) => {
+    const dest = rows[row + i] ??= Array(draft.names.length + 1).fill('');
+    values.forEach((v, j) => { dest[col + j] = v; });
+  });
+  return { ...draft, rows };
+}
+
+function parseValue(raw, unit, where) {
+  const text = raw.trim().replace(/％$/, '%');
+  if (!text) throw Error(where + '为空，请填入数值');
+  const match = /^([¥￥]?)(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(%|亿元|万元|元)?$/.exec(text);
+  if (!match) throw Error(where + '需为非负数字，检查千分位、单位和小数点');
+  const [, currency, digits, fraction = '', suffix] = match;
+  if ((currency && unit !== '元') || (suffix && unit !== suffix))
+    throw Error(where + '单位不一致，请核实金额或百分比后统一单位');
+  const number = digits.replaceAll(',', '') + fraction;
+  const value = Number(number);
+  if (!Number.isSafeInteger(Math.trunc(value)) || number.replace(/^0+/, '').replace('.', '').length > 15)
+    throw Error(where + '精度超限，请调整单位或小数位');
+  return value;
+}
+
+export function parseDraft(old, draft) {
+  const { rows, unit, decimals } = draft;
+  const names = draft.names.map(n => n.trim());
+  if (names.length !== 2) throw Error('此图仅支持两列系列，第一列为实绩，第二列为固定目标');
+  if (names.some(n => !n) || names[0] === names[1]) throw Error('请填写两个不同的系列名称');
+  if (rows.length < 2 || rows.length > 12) throw Error('请保留 2–12 行数据');
+  const categories = rows.map(r => r[0].trim());
+  if (categories.some(c => !c) || new Set(categories).size !== rows.length) throw Error('类别不能为空或重复');
+  if (rows.some(r => r.length !== 3)) throw Error('每行必须包含类别、实绩和目标');
+  if (names.some(n => textWidth(n,14) > 146)) throw Error('系列名过长，请缩短后预览');
+  const series = names.map((name, i) => ({
+    ...old.series[i], name,
+    values: rows.map((r, j) => parseValue(r[i + 1], unit, '第 ' + (j + 1) + ' 行「' + name + '」')),
+  }));
+  if (new Set(series[1].values).size !== 1) throw Error('目标线必须固定，请统一所有行的目标值');
+  const data = { ...old, unit, categories, series };
+  if (decimals === '') delete data.decimals;
+  else {
+    if (![0,1,2,3,4].includes(decimals)) throw Error('小数位应为 0–4');
+    data.decimals = decimals;
+  }
+  return data;
+}
+
+export function summarize(data) {
+  const target = data.series[1].values[0], values = data.series[0].values;
+  const worst = Math.min(...values);
+  const count = values.filter(v => v < target).length;
+  const names = data.categories.filter((_, i) => values[i] === worst);
+  return count ? count + ' 个类别未达标 · 最大缺口 ' + names.join('、') + ' ' +
+    Number((target - worst).toPrecision(15)) + (data.unit === '%' ? ' 个百分点' : data.unit) : '全部达标';
+}
+
+// Render against the original and edited data at the same frame. Never read values from labels.
+export function planChart(project, slide, draft) {
+  const old = slide.semanticPage.lineChart;
+  const data = parseDraft(old, draft);
+  const conflicts = new Set();
+  const theme = createTheme(project.designChoice.appearance);
+  const changedOrder = JSON.stringify(old.categories) !== JSON.stringify(data.categories);
+  function render(elements, layout) {
+    const chart = boundLineChart(project, slide, elements);
+    if (!chart || chart.frame.id !== 'lc-panel') throw Error(layout + ' 图表绑定不完整，未修改任何版式');
+    const [x,y,width,height] = chart.frame.bounds;
+    const variant = layout === 'lc-bars' ? 'bars' : ['lc-area','lc-exec'].includes(layout) ? 'area' : slide.semanticPage.lineChartStyle || 'line';
+    const draw = source => multiLineChart({ ...source, theme, id:'lc', variant, x,y,width,height }).elements;
+    const base = new Map(draw(old).map(e => [e.id,e]));
+    const output = draw(data);
+    if (output.some(e => e.type === 'text' && e.id !== 'lc-title' && textWidth(e.text, e.style.fontSize) > e.bounds[2]))
+      throw Error('标签过长，请缩短类别、调整单位或减少显示小数位');
+    const byId = new Map(output.map(e => [e.id,e]));
+    if (elements.some(e => !chart.ids.has(e.id) && byId.has(e.id))) throw Error('新增图元与现有元素编号冲突');
+    for (const current of chart.items) {
+      const prev = base.get(current.id), next = byId.get(current.id);
+      if (JSON.stringify(current) === JSON.stringify(prev)) continue;
+      if (current.id === 'lc-title' && old.unit === data.unit) {
+        Object.assign(next, current);
+        continue;
+      }
+      // Explicit style edits survive a redraw if their target still exists.
+      if (next && prev && !changedOrder) {
+        if (current.manualStyle) {
+          next.manualStyle = current.manualStyle;
+          Object.assign(next.style, current.manualStyle);
+          Object.assign(prev.style, current.manualStyle);
+          prev.manualStyle = current.manualStyle;
+        }
+        if (JSON.stringify(current) === JSON.stringify(prev)) continue;
+      }
+      conflicts.add(layout + ' / ' + current.id);
+    }
+    const start = elements.findIndex(e => e.id === chart.frame.id);
+    return [...elements.slice(0,start).filter(e => !chart.ids.has(e.id)), ...output,
+      ...elements.slice(start).filter(e => !chart.ids.has(e.id))];
+  }
+  if (!slide.layoutVariants?.length) throw Error('缺少版式绑定，请保留原稿');
+  const elements = render(slide.elements, slide.activeLayoutId);
+  const layoutVariants = slide.layoutVariants.map(v => ({ ...v, elements: render(v.elements, v.id) }));
+  return { data, elements, layoutVariants, conflicts: [...conflicts] };
+}
+
+export function updateChart(project, slide, command) {
+  const {data, elements, layoutVariants, conflicts} = planChart(project, slide, command.draft);
+  if (conflicts.length && !command.confirmDiscardOverrides) throw Error('请先确认重绘影响的人工修改：' + conflicts.join('、'));
+  const region = project.contentPlan.slides.find(s => s.slideId === slide.slideId).regions.find(r => r.zoneId === 'lineChart');
+  const previous = structuredClone(region);
+  region.bindings = data.categories.map((_, i) => ({ ref: slide.slideId + ':line-' + (i+1), elementIds: ['lc-cat-' + (i+1)] }));
+  region.representation = region.module.variant = data.categories.length + '-' + (slide.semanticPage.lineChartStyle || 'line');
+  slide.semanticPage.lineChart = data;
+  slide.chartReviewPending = true;
+  slide.elements = elements;
+  slide.layoutVariants = layoutVariants;
+  return { previous, current: structuredClone(region) };
+}

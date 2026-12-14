@@ -1,3 +1,4 @@
+import { openChartData } from './chart-dialog.jsx';
 import { mountSaveControls } from './save-controls.mjs';
 import { describeConflicts } from './messages.mjs';
 import { HANDLES, HANDLE_CURSORS, resizeBounds, snapBounds, snapTargets } from './geometry.mjs';
@@ -239,6 +240,23 @@ if (seed) {
     return true;
   }
 
+  function editChart(slideId) {
+    syncInPlace();
+    const slide = project.slides.find(s => s.slideId === slideId);
+    openChartData(project, slide, command => {
+      const result = apply(command);
+      if (result.ok) {
+        const updated = project.slides.find(s => s.slideId === slideId);
+        const chart = boundLineChart(project, updated, updated.elements);
+        insideChart = null;
+        setSelectionList(chart.items.map(e => ({ slideId, elementId: e.id })));
+        refreshSelection();
+        status('图表已更新，标题、指标及解读待复核');
+      }
+      return result;
+    });
+  }
+
   function apply(command, options = {}) {
     if (exportBusy) return { ok: false, conflicts: [{ kind: 'export-in-progress' }] };
     cropEditor?.cancel();
@@ -400,7 +418,7 @@ if (seed) {
         document.getElementById('deck-empty-panel')?.classList.add('is-hidden');
         const title = items.find(e => e.id === 'lc-title')?.text;
         mountInspector(document.getElementById('deck-props'), { slideId, elementId: chart.frame.id }, api,
-          { toggleChart, data: chart.data, title });
+          { toggleChart, data: chart.data, title, edit: () => editChart(slideId), pending: slide.chartReviewPending });
         return;
       }
       root.append(groupBox);
@@ -1029,7 +1047,7 @@ if (seed) {
     }
   })();
 
-  const UI_CHROME_SELECTOR = '#deck-panel,#deck-rail,#deck-topbar,#deck-dock,#fusion-status,.fusion-crop-editor,.fusion-selection,[role="dialog"],[role="menu"]';
+  const UI_CHROME_SELECTOR = '#deck-panel,#deck-rail,#deck-topbar,#deck-dock,#fusion-status,.chart-data,.fusion-crop-editor,.fusion-selection,[role="dialog"],[role="menu"]';
   const eventIn = (ev, selector) => {
     if (ev.target?.closest?.(selector)) return true;
     const path = ev.composedPath?.();
@@ -1058,7 +1076,7 @@ if (seed) {
   };
 
   document.addEventListener('click', (ev) => {
-    if (eventIn(ev, '.fusion-crop-editor,.fusion-selection')) return;
+    if (eventIn(ev, '.chart-data,.fusion-crop-editor,.fusion-selection')) return;
     const el = ev.target?.closest?.('#deck [data-fusion-element]');
     if (!el && selectedList.length && !eventIn(ev, UI_CHROME_SELECTOR)) return clearSelection();
     if (!el || !window.__canEditDeck?.()) return;
@@ -1456,7 +1474,7 @@ if (seed) {
     if (!slide || !boundLineChart(project, slide, materializeElements(slide, project))?.ids.has(node.dataset.fusionElement)) return;
     ev.preventDefault();
     ev.stopImmediatePropagation();
-    status('图表数据只读。可进入内部编辑调整文字和样式。');
+    editChart(slide.slideId);
   }, true);
 
   document.addEventListener('dblclick', (ev) => {

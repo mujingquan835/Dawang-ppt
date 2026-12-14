@@ -2749,13 +2749,13 @@ export function groupedBarChart({ id, x, y, width, height, title = '', unit = ''
 }
 
 // Explicit actual vs constant target. Never infer the task from title text.
-function targetPlot({ id, theme, elements, emphasis, categories, series, unit, variant, x, y, w, h }) {
+function targetPlot({ id, decimals, theme, elements, emphasis, categories, series, unit, variant, x, y, w, h }) {
   const valid = categories.length >= 2 && categories.length <= 12 && new Set(categories).size === categories.length &&
-    series.length === 2 && series[1]?.dashed && !series[0]?.dashed && unit === '%' &&
+    series.length === 2 && series[1]?.dashed && !series[0]?.dashed && ['%', '元', '万元', '亿元', ''].includes(unit) &&
     series.every(s => Array.isArray(s?.values) && s.values.length === categories.length &&
       s.values.every(v => Number.isFinite(v) && v >= 0 && v <= Number.MAX_SAFE_INTEGER));
   if (!valid || new Set(series[1].values).size !== 1) {
-    throw new Error('lineChart.emphasis 需要 2–12 个不重复类别、百分比实绩和固定虚线目标，两组非负数字需与类别一一对应');
+    throw new Error('lineChart.emphasis 需要 2–12 个不重复类别、同单位实绩和固定虚线目标，两组非负数字需与类别一一对应');
   }
   const values = series[0].values, target = series[1].values[0];
   const range = emphasis.mode === 'range-end';
@@ -2769,16 +2769,25 @@ function targetPlot({ id, theme, elements, emphasis, categories, series, unit, v
   const tick = Math.max(5, Math.ceil((Math.max(target, ...values) - Math.min(bars ? 0 : target, ...values)) / 50) * 10);
   const low = bars ? 0 : Math.max(0, Math.floor(Math.min(target, ...values) / tick) * tick - tick / 2);
   const high = Math.ceil(Math.max(target, ...values) / tick) * tick + tick / 2;
-  const step = (w - 76) / categories.length;
-  const X = i => Math.round(x + 76 + step * (i + 0.5));
+  const format = v => (decimals == null ? String(v) : v.toFixed(decimals)) + unit;
+  const gutter = Math.max(76, Math.min(220, Math.ceil(textWidth(format(target), 19) * 1.1) + 10));
+  const step = (w - gutter) / categories.length;
+  const X = i => Math.round(x + gutter + step * (i + 0.5));
   const Y = v => Math.round(y + 14 + (high - v) * (h - 36) / (high - low));
   const line = (key, from, to, stroke, strokeWidth, dash = false) => elements.push(lineElement({
     id: id + '-' + key, from, to, style: { stroke, strokeWidth, ...(dash ? { strokeDash: 'dash' } : {}) },
   }));
-  const label = (key, text, cx, cy, size, color, fontWeight) => elements.push(textElement({
-    id: id + '-' + key, text, bounds: [cx - (size >= 24 ? 60 : 41), cy - size * 0.65, size >= 24 ? 120 : 82, size * 1.3],
-    style: theme.font(size, { color, fontWeight, textAlign: 'center', lineHeight: 1.2 }),
-  }));
+  const label = (key, text, cx, cy, size, color, fontWeight) => {
+    const axisLabel = key === 'target' || key.startsWith('tick-');
+    const available = axisLabel ? gutter - 8 : step - 6;
+    const needed = Math.ceil(textWidth(text, size) * 1.08);
+    const width = Math.max(size >= 24 ? 120 : 82, Math.min(available, needed));
+    const fontSize = needed > width ? Math.max(14, Math.floor(size * width / needed)) : size;
+    elements.push(textElement({
+      id: id + '-' + key, text, bounds: [cx - width / 2, cy - size * 0.65, width, size * 1.3],
+      style: theme.font(fontSize, { color, fontWeight, textAlign: 'center', lineHeight: 1.2 }),
+    }));
+  };
   const band = (key, first, last, fill) => elements.push({ type: 'shape', id: id + '-' + key,
     bounds: [X(first) - step * 0.43, y, X(last) - X(first) + step * 0.86, h], style: { fill, radius: 10 } });
   const worst = Math.min(target, ...values);
@@ -2790,8 +2799,8 @@ function targetPlot({ id, theme, elements, emphasis, categories, series, unit, v
   });
   const axis = (v, isTarget) => {
     const key = isTarget ? 'target' : 'tick-' + v;
-    line(key + '-line', [x + 76, Y(v)], [x + w, Y(v)], isTarget ? muted : p.line || '#E2E6EE', isTarget ? 2.5 : 1, isTarget);
-    label(key, v + unit, x + 33, Y(v), isTarget ? 19 : 16, isTarget ? p.ink : muted, isTarget ? 800 : 500);
+    line(key + '-line', [x + gutter, Y(v)], [x + w, Y(v)], isTarget ? muted : p.line || '#E2E6EE', isTarget ? 2.5 : 1, isTarget);
+    label(key, format(v), x + gutter / 2 - 5, Y(v), isTarget ? 19 : 16, isTarget ? p.ink : muted, isTarget ? 800 : 500);
   };
   for (let v = Math.ceil(low / tick) * tick; v <= high; v += tick) {
     if (Math.abs(Y(v) - Y(target)) > 26) axis(v, false);
@@ -2832,12 +2841,12 @@ function targetPlot({ id, theme, elements, emphasis, categories, series, unit, v
     const below = v < target && (!bars || Y(0) - cy > size * 1.3 + 14);
     const onBar = hot ? r.onPop : outside(i) ? readableInk(p.ink, context) : r.onPrimary;
     const offset = (below ? 1 : -1) * (size * 0.65 + (hot ? 13 : 9));
-    label('vl-1-' + n, v + unit, cx, cy + offset, size, bars && below ? onBar : ink, active ? 900 : 600);
+    label('vl-1-' + n, format(v), cx, cy + offset, size, bars && below ? onBar : ink, active ? 900 : 600);
     label('cat-' + n, String(categories[i]), cx, y + h + 17, active ? 20 : 17, active ? ink : muted, active ? 800 : 500);
   });
 }
 
-export function multiLineChart({ id, x, y, width, height, title = '', unit = '', badge = '', categories = [], series = [], emphasis, theme, variant = 'line' }) {
+export function multiLineChart({ id, x, y, width, height, title = '', unit = '', badge = '', categories = [], series = [], emphasis, decimals, theme, variant = 'line' }) {
   const p = theme.palette, r = colorRoles(p);
   const cats = (Array.isArray(categories) ? categories : []).slice(0, 12);
   const sers = (Array.isArray(series) ? series : []).slice(0, 3).map((s, si) => ({
@@ -2886,7 +2895,7 @@ export function multiLineChart({ id, x, y, width, height, title = '', unit = '',
   const labelH = 34;
   const plotH = h - (plotTop - y) - pad - labelH;
   if (emphasis) {
-    targetPlot({ id, theme, elements, emphasis, categories, series, unit, variant, x: x + pad, y: plotTop, w: iw, h: plotH });
+    targetPlot({ id, decimals, theme, elements, emphasis, categories, series, unit, variant, x: x + pad, y: plotTop, w: iw, h: plotH });
     elements[0].chartMemberIds = elements.map(e => e.id);
     return { elements, height: h };
   }

@@ -1,3 +1,5 @@
+import { boundLineChart } from './chart-selection.mjs';
+import { updateChart } from './chart-data.mjs';
 import { hasPageDesignContract } from '../authoring/content-model.mjs';
 import {validImageCrop} from '../scene/image-crop.mjs';
 import { validateTextRuns, runsText } from '../authoring/text-runs.mjs';
@@ -72,7 +74,10 @@ function applyEditCommand(project, command) {
   const e = deriveSlideElements(s, style).find((e2) => e2.id === command.elementId);
   const beforeSlide = clone(s), beforeNodes = clone(p.contentPlan.nodes), beforeEdits = p.sources.userEdits.length;
   try {
-    if (command.type === "batch-geometry") {
+    let chartRegion;
+    if (command.type === "chart-data") {
+      chartRegion = updateChart(p, s, command);
+    } else if (command.type === "batch-geometry") {
       const updates = Array.isArray(command.updates) ? command.updates : [];
       for (const u of updates) {
         if (!boundsValid(u.bounds)) continue;
@@ -275,7 +280,17 @@ function applyEditCommand(project, command) {
           for (const key of e.dataPath.slice(0, -1)) node = node[key];
           node[e.dataPath.at(-1)] = text;
         } else target.text = text;
-        syncTextEditAcrossSlide(s, e.id, oldText, text);
+        // Internal text edits are display overrides. Never feed a month or a
+        // legend back through the generic semantic string replacement.
+        if (boundLineChart(p, s, s.elements)?.ids.has(e.id)) {
+          for (const v of s.layoutVariants || []) {
+            const label = v.elements.find(item => item.id === e.id);
+            if (!label) continue;
+            label.text = text;
+            if (target.runs) label.runs = clone(target.runs);
+            else delete label.runs;
+          }
+        } else syncTextEditAcrossSlide(s, e.id, oldText, text);
       } else if (command.type === "image") {
         if (e.type !== 'image') throw new Error('Image command requires an image');
         const oldSrc = e.src || e.mediaRef || '';
@@ -324,7 +339,7 @@ function applyEditCommand(project, command) {
     if (result.some((e2) => !e2.bounds.every(Number.isFinite))) throw new Error("Invalid derived bounds");
     p.sources.userEdits.push({ slideId: s.slideId, elementId: command.elementId, objectId: o?.objectId, type: command.type });
     const changedNodes = Object.keys({ ...beforeNodes, ...p.contentPlan.nodes }).filter((id) => JSON.stringify(beforeNodes[id]) !== JSON.stringify(p.contentPlan.nodes[id]));
-    p.editorState.history.push({ kind: "edit-patch-v1", slideId: s.slideId, before: { slide: beforeSlide, nodes: Object.fromEntries(changedNodes.map((id) => [id, beforeNodes[id] ?? null])), editCount: beforeEdits }, after: { slide: clone(s), nodes: Object.fromEntries(changedNodes.map((id) => [id, p.contentPlan.nodes[id] ?? null])), editCount: p.sources.userEdits.length }, userEdit: clone(p.sources.userEdits.at(-1)) });
+    p.editorState.history.push({ kind: "edit-patch-v1", ...(chartRegion ? { chartRegion } : {}), slideId: s.slideId, before: { slide: beforeSlide, nodes: Object.fromEntries(changedNodes.map((id) => [id, beforeNodes[id] ?? null])), editCount: beforeEdits }, after: { slide: clone(s), nodes: Object.fromEntries(changedNodes.map((id) => [id, p.contentPlan.nodes[id] ?? null])), editCount: p.sources.userEdits.length }, userEdit: clone(p.sources.userEdits.at(-1)) });
     if (p.editorState.history.length > 80) p.editorState.history.shift();
     p.editorState.redo = [];
     p.revision = revision();
@@ -336,6 +351,10 @@ function applyEditCommand(project, command) {
 }
 function restorePatch(p, record, direction) {
   const value = record[direction];
+  if (record.chartRegion) {
+    const regions = p.contentPlan.slides.find(s => s.slideId === record.slideId).regions;
+    regions[regions.findIndex(r => r.zoneId === 'lineChart')] = clone(record.chartRegion[direction === 'before' ? 'previous' : 'current']);
+  }
   p.slides[p.slides.findIndex((s) => s.slideId === record.slideId)] = clone(value.slide);
   for (const [id, node] of Object.entries(value.nodes)) {
     if (node === null) delete p.contentPlan.nodes[id];
