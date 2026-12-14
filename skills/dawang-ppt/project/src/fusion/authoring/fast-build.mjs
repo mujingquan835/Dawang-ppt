@@ -349,6 +349,7 @@ export async function fastBuildDeck({
       resolvedTables: lintReport.resolvedTablesCount,
       autoFixes: lintReport.autoFixes.length,
       warnings: lintReport.warnings,
+      ...(lintReport.reportPlan ? { reportPlan: lintReport.reportPlan } : {}),
       overloadPages: lintReport.overloadPages,
       sparsePages: lintReport.sparsePages,
       ...(lintedOutline.copyMode ? { copyMode: lintedOutline.copyMode } : {}),
@@ -358,6 +359,9 @@ export async function fastBuildDeck({
     // Stop before composing, saving a revision, or touching any output.
     if (baseComparison?.pages.some(page => page.status === 'locked-violation')) {
       return { ok: false, mode: 'fast-build-node', outlineLint: outlineLintInfo, error: '锁稿违规，已停止构建，未写入输出' };
+    }
+    if (lintReport.reportPlan?.blocked) {
+      return { ok: false, mode: 'fast-build-node', outlineLint: outlineLintInfo, error: '材料去向或必讲证据缺失，已停止构建，未写入输出' };
     }
     const inheritedProjectId = lintedOutline.projectId
       || baseHtmlProject?.requirements?.projectId

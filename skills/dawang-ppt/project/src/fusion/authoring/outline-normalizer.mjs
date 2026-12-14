@@ -1,3 +1,4 @@
+import { reviewReportPlan, planMarkdown } from './report-plan.mjs';
 // Pre-compose normalizer, short-ID asset binder, density linter, semantic upgrade recommender, and layout-decoupled Markdown plan renderer.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -1073,8 +1074,10 @@ export function normalizeAndLintOutline(rawOutline, { pack = null, packFile = nu
   const sparsePages = pagesReport.filter((p) => p.status === 'sparse').map((p) => p.id);
   const baseComparison = baseOutline ? compareOutlineAgainstBase(baseOutline, outline, warnings) : null;
 
+  const reportPlan = reviewReportPlan(outline, pagesReport, collectPageNumericBlob, warnings);
   const report = {
-    ok: true,
+    ok: !reportPlan?.blocked,
+    ...(reportPlan ? { reportPlan } : {}),
     packFile: packPath,
     totalPages: outline.pages.length,
     resolvedPhotosCount: resolvedPhotos.length,
@@ -1106,13 +1109,14 @@ export function renderOutlinePlanMarkdown(outline, report) {
     `# 大纲预检与排版映射方案：${outline.title || '工作汇报'}`,
     '',
     `- **听众与用途**：${outline.audience || "未注明"} · ${outline.goal || "未注明"}`,
-    ...(openingLine ? [`- **口头主线**：${openingLine}`] : []),
+    ...(openingLine && !report.reportPlan ? [`- **口头主线**：${openingLine}`] : []),
     ...(outline.copyMode ? [`- **文案边界**：\`${outline.copyMode}\`（${outline.copyMode === 'layout-only' || outline.copyMode === 'locked-copy' ? '保留原文不变，不做增量修饰' : '基础内容不变，按需增量修饰'}）`] : []),
     `- **周期**：${outline.period || '未指定'} · **默认配色**：\`${outline.palette || 'blue-gold'}\` · **总页数**：${outline.pages.length} 页`,
     `- **节奏配比**：封面 ${coverN} 页 · 章节过渡 ${secN} 页 · 核心论证 ${contentN} 页 · 收尾 ${closeN} 页`,
     `- **短 ID 绑定**：已自动解析图片 ${report.resolvedPhotosCount} 处、表格 ${report.resolvedTablesCount} 张 · **自动清洗**：${report.autoFixes.length} 项`,
     ...(upgradeCount ? [`- **高阶组件升维建议**：识别到 ${upgradeCount} 处基础列表/卡片可升维为高阶商业图表（工作台支持一键跨组件变形，也可加 \`--apply-upgrades\` 自动应用）`] : []),
     '',
+    ...planMarkdown(outline, report.reportPlan),
     '## 逐页叙事结构与组件映射（版式解耦）',
     '',
     '| 页码 | 角色 | 核心结论（KeyLine） | 听众问题 | 保留证据的理由 | 信息关系组件 | 负载度 | 可升维高阶组件 |',

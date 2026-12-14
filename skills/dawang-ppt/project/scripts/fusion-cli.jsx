@@ -124,7 +124,8 @@ async function main(args = process.argv.slice(2)) {
    if(mdOut){mdFile=absolute(mdOut);fs.mkdirSync(path.dirname(mdFile),{recursive:true});fs.writeFileSync(mdFile,renderOutlinePlanMarkdown(normalized,report));}
    const writeIdx=args.indexOf('--write');
    let writtenFile=null;
-   if(writeIdx>=0){const nextArg=args[writeIdx+1];writtenFile=nextArg&&!nextArg.startsWith('--')?absolute(nextArg):file;fs.mkdirSync(path.dirname(writtenFile),{recursive:true});fs.writeFileSync(writtenFile,JSON.stringify(normalized,null,2));}
+   if(writeIdx>=0 && !report.reportPlan?.blocked){const nextArg=args[writeIdx+1];writtenFile=nextArg&&!nextArg.startsWith('--')?absolute(nextArg):file;fs.mkdirSync(path.dirname(writtenFile),{recursive:true});fs.writeFileSync(writtenFile,JSON.stringify(normalized,null,2));}
+   if(report.reportPlan?.blocked) process.exitCode=1;
    console.log(JSON.stringify({...report,...(mdFile?{mdFile}:{}),...(writtenFile?{writtenFile}:{})},null,2));
    return;
   }
@@ -166,6 +167,7 @@ async function main(args = process.argv.slice(2)) {
    if(r.outlineLint){
     if(!r.outlineLint.baseComparison) console.error('未提供 --base，未核对原稿。');
     for(const warning of r.outlineLint.warnings){
+     if(warning.code.startsWith('plan-')) console.error('['+warning.page+'] '+warning.message);
      if(warning.code.startsWith('base-') || warning.code==='locked-copy-modified') console.error(warning.message);
     }
    }
