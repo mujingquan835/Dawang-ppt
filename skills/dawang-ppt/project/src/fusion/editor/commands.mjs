@@ -1,3 +1,6 @@
+import { boundMetrics, metricDraft, updateMetrics } from './metric-data.mjs';
+import { splitValUnitText } from './semantic-sync.mjs';
+import { metricField } from '../authoring/metric-fields.mjs';
 import { boundBar, updateBar } from './bar-data.mjs';
 import { updateTable, boundTable } from "./table-data.mjs";
 import { boundLineChart } from './chart-selection.mjs';
@@ -86,16 +89,30 @@ function applyEditCommand(project, command) {
   const beforeSlide = clone(s), beforeNodes = clone(p.contentPlan.nodes), beforeEdits = p.sources.userEdits.length;
   try {
     let chartRegion, reviewPlan;
-    if ((s.semanticPage?.lineChart || s.semanticPage?.barChart || s.semanticPage?.table) && copyLocked(p,s) && ['text','text-runs'].includes(command.type))
+    if ((s.semanticPage?.lineChart || s.semanticPage?.barChart || s.semanticPage?.table || s.elements.some(e=>e.metricSlot)) && copyLocked(p,s) && ['text','text-runs'].includes(command.type))
       throw Error('原稿已锁定，不能修改文案');
     if (['batch-geometry','geometry'].includes(command.type) && s.semanticPage?.lineChart) {
       command = clone(command);
       guardChartGeometry(p, s, command);
     }
-    if (["bar-data","bar-review","table-data","table-review"].includes(command.type)) {
+    if (e && ['text','text-runs'].includes(command.type) && boundMetrics(p,s,s.elements)?.ids.has(e.id)) {
+      const key=metricField(e.id,s.elements,s.semanticPage);
+      if (!key || command.type==='text-runs') throw Error('请双击指标卡编辑数据，内部编辑可调整样式');
+      if (e.runs && !command.resetRuns) throw Error('请通过数据面板修改富文本');
+      const draft=metricDraft(s.semanticPage.data);
+      const row=draft.rows[key.index];
+      if (key.field==='label') row[0]=String(command.text??'');
+      else {
+        const {value,unit}=splitValUnitText(command.text);
+        row[1]=value;
+        row[2]=unit;
+      }
+      command={type:'metric-data',slideId:s.slideId,...draft};
+    }
+    if (["metric-data","metric-review","bar-data","bar-review","table-data","table-review"].includes(command.type)) {
       const plan = p.contentPlan.slides.find(page=>page.slideId===s.slideId);
       const previous = clone(plan);
-      (command.type.startsWith('bar-') ? updateBar : updateTable)(p,s,command);
+      (command.type.startsWith('metric-') ? updateMetrics : command.type.startsWith('bar-') ? updateBar : updateTable)(p,s,command);
       reviewPlan = {previous,current:clone(plan)};
     } else if (command.type === "chart-review") {
       const plan = p.contentPlan.slides.find(page=>page.slideId===s.slideId);

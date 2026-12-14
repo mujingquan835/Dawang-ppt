@@ -1,3 +1,4 @@
+import { metricProgress } from './metric-progress.mjs';
 // Browser-pure Modern Web UI Component Library for Dawang-PPT (100% PPTX-native shapes & text, zero Node imports).
 // Inspired by Tremor, shadcn/ui, Magic UI, Aceternity UI, Linear, and Stripe.
 // All colors resolve to clean #RRGGBB hex tokens derived from the active 3-tone palette (light & dark compatible).
@@ -244,8 +245,7 @@ export function uiDeltaKpiCards({ id, x, y, width, height = 220, items = [], pal
     const lblW = badgeW ? iw - badgeW - 8 : iw;
     elements.push(txt(`${id}-lbl-${i}`, d.label || '', [cx + pad, y + 22, lblW, 30], { fontSize: 20, fontWeight: 700, color: t.muted, lineHeight: 1.25 }));
     if (deltaText) {
-      const isUp = /\+|超|↑|↗|核心/.test(deltaText);
-      const b = uiStatusBadge({ id: `${id}-dl-${i}`, x: cx + cw - pad - badgeW, y: y + 18, text: deltaText, tone: isPop ? 'pop' : isUp ? 'ok' : 'primary', palette, height: 30, fontSize: 15 });
+      const b = uiStatusBadge({ id: `${id}-dl-${i}`, x: cx + cw - pad - badgeW, y: y + 18, text: deltaText, tone: 'primary', palette, height: 30, fontSize: 15 });
       elements.push(...b.elements);
     }
 
@@ -282,30 +282,13 @@ export function uiTargetProgressCards({ id, x, y, width, height = 260, items = [
   const ch = Math.max(132, Math.floor((height - gapY * (rows - 1)) / rows));
   const elements = [];
 
-  const parseNum = (s) => {
-    const m = String(s ?? '').replace(/,/g, '').match(/-?\d+(?:\.\d+)?/);
-    return m ? Number(m[0]) : null;
-  };
-
   list.forEach((d, i) => {
     const col = i % cols, row = Math.floor(i / cols);
     const cx = x + col * (cw + gapX), cy = y + row * (ch + gapY);
     const pad = 22, iw = cw - pad * 2;
-    const vNum = parseNum(d.value), tNum = parseNum(d.target);
-    let pct = 78, targetPos = 80, badgeText = d.target ? `目标 ${d.target}` : '稳步推进';
-    let isPop = Boolean(d.highlight) || i === 0;
-    if (vNum != null && tNum != null && tNum > 0) {
-      const ratio = vNum / tNum;
-      pct = Math.max(12, Math.min(96, Math.round(ratio > 1 ? 92 : ratio * 82)));
-      targetPos = ratio > 1 ? Math.max(55, Math.min(84, Math.round(92 / ratio))) : 82;
-      const pctNum = Math.round(ratio * 100);
-      badgeText = pctNum >= 100 ? `达成 ${pctNum}%` : `进度 ${pctNum}%`;
-      if (pctNum >= 100) isPop = true;
-    } else if (String(d.unit || '').includes('%') && vNum != null) {
-      pct = Math.max(12, Math.min(96, Math.round(vNum)));
-      targetPos = 80;
-      badgeText = `${vNum}%`;
-    }
+    const isPop = Boolean(d.highlight) || i === 0;
+    const progress = metricProgress(d, iw);
+    const badgeText = progress?.text ?? (d.target != null ? '目标 ' + d.target : '');
 
     elements.push(shape(`${id}-card-${i}`, [cx, cy, cw, ch], { fill: t.surface, stroke: t.line, strokeWidth: 1.5, radius: 16 }));
     elements.push(txt(`${id}-lbl-${i}`, d.label || '', [cx + pad, cy + 16, iw - 140, 28], { fontSize: 20, fontWeight: 700, color: t.body, lineHeight: 1.25 }));
@@ -314,15 +297,15 @@ export function uiTargetProgressCards({ id, x, y, width, height = 260, items = [
     const vSz = fitSize(valStr, iw - 160, 42, 26);
     elements.push(txt(`${id}-val-${i}`, valStr, [cx + pad, cy + 44, iw - 150, 46], { fontSize: vSz, fontWeight: 900, color: isPop ? t.pop : t.ink, lineHeight: 1.1 }));
 
-    const bdg = uiStatusBadge({ id: `${id}-bdg-${i}`, x: cx + cw - pad - Math.min(160, estWidth(badgeText, 16) + 28), y: cy + 20, text: badgeText, tone: isPop ? 'pop' : 'primary', palette, height: 32, fontSize: 16 });
-    elements.push(...bdg.elements);
-
+    if (!badgeText) return;
+    elements.push(txt(`${id}-bdg-${i}-tx`, badgeText, [cx + cw - pad - 138, cy + 16, 138, 28], { fontSize: 16, fontWeight: 700, color: t.body, textAlign: 'right', lineHeight: 1.25 }));
+    if (!progress) return;
     const barY = cy + ch - 34;
     const barH = 14;
-    const fillW = Math.max(24, Math.round((iw * pct) / 100));
-    const pinX = cx + pad + Math.round((iw * targetPos) / 100);
+    const fillW = progress.width;
+    const pinX = cx + pad + progress.pin;
     elements.push(shape(`${id}-trk-${i}`, [cx + pad, barY, iw, barH], { fill: t.pale, radius: 7 }));
-    elements.push(shape(`${id}-fil-${i}`, [cx + pad, barY, fillW, barH], { fill: isPop ? t.pop : t.primary, radius: 7 }));
+    elements.push(shape(`${id}-fil-${i}`, [cx + pad, barY, Math.max(1,fillW), barH], { fill: progress.width ? (isPop ? t.pop : t.primary) : 'none', radius: 7 }));
     elements.push(shape(`${id}-pin-${i}`, [pinX, barY - 5, 4, barH + 10], { fill: t.ink, radius: 2 }));
   });
   return { elements, height: rows * ch + (rows - 1) * gapY };

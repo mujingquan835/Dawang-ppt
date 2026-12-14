@@ -128,9 +128,9 @@ export function mountDeckPanel(container, api) {
   pageTitle.className = "deck-panel-sec-title";
   pageTitle.innerHTML = `<span>当前页面</span><span>第 ${slideIdx + 1} / ${slides.length} 页 · 16:9</span>`;
   pageSec.append(pageTitle);
-  if (slide?.barReviewPending || slide?.chartReviewPending || slide?.tableReviewPending) {
+  if (slide?.metricReviewPending || slide?.barReviewPending || slide?.chartReviewPending || slide?.tableReviewPending) {
     const reminder = document.createElement("div");
-    reminder.textContent = slide.tableReviewPending ? "表格已变更，请复核文案与合计。" : "待复核：图表数据已变更，标题、指标和解读未同步。";
+    reminder.textContent = slide.metricReviewPending ? "指标卡已变更，请复核标题、比较口径和解读。" : slide.tableReviewPending ? "表格已变更，请复核文案与合计。" : "待复核：图表数据已变更，标题、指标和解读未同步。";
     reminder.style.cssText = "color:#91440c;background:#fff4de;padding:8px;border-radius:6px";
     pageSec.append(reminder);
   }
@@ -698,6 +698,7 @@ function mountInspector(panel, selection, api, chart = null) {
 
   if (chart) {
     const { data, title, toggleChart } = chart;
+    const metric = chart.kind==='metric';
     const table = chart.kind==='table';
     const button = document.createElement("button");
     button.type = "button";
@@ -706,12 +707,12 @@ function mountInspector(panel, selection, api, chart = null) {
     button.onclick = toggleChart;
     if (data) {
       const heading = document.createElement("strong");
-      heading.textContent = chart.kind==="bar" ? "柱状图" : table ? "普通表格" : "折线图";
+      heading.textContent = metric ? "指标卡" : chart.kind==="bar" ? "柱状图" : table ? "普通表格" : "折线图";
       heading.style.fontSize = "15px";
       const name = document.createElement("div");
-      name.textContent = table ? data.title || "" : title || data.title || "未命名图表";
+      name.textContent = metric ? data.map(d=>d.label).join(" · ") : table ? data.title || "" : title || data.title || "未命名图表";
       const summary = document.createElement("div");
-      summary.textContent = table ? `${data.rows.length} 行 · ${data.columns.length} 列` : [data.categories.length + " 个类别", data.series.length + " 个系列", data.unit && "单位 " + data.unit].filter(Boolean).join(" · ");
+      summary.textContent = metric ? data.length+" 项指标" : table ? `${data.rows.length} 行 · ${data.columns.length} 列` : [data.categories.length + " 个类别", data.series.length + " 个系列", data.unit && "单位 " + data.unit].filter(Boolean).join(" · ");
       const edit = document.createElement("button");
       edit.className = "fusion-action";
       edit.textContent = "数据";
@@ -726,7 +727,7 @@ function mountInspector(panel, selection, api, chart = null) {
         action.onclick = () => chart.edit(tab);
         controls.append(action);
       }
-      if (!table && chart.kind!=="bar") box.append(controls);
+      if (!metric && !table && chart.kind!=="bar") box.append(controls);
       if (chart.pending || chart.review?.length) {
         const review = document.createElement('button');
         review.className = 'fusion-action';
@@ -737,7 +738,7 @@ function mountInspector(panel, selection, api, chart = null) {
     }
     const note = document.createElement("div");
     note.style.color = "var(--ui-muted)";
-    note.textContent = table ? (chart.pending ? "待复核：请检查标题、解读和合计。" : "双击表格修改数据，进入内部编辑调整样式。") : data ? (chart.pending ? "待复核：图表数据已变更，标题、指标和解读未同步。" : "双击图表编辑数据。进入内部编辑可调整文字和样式。") : "内部编辑仅修改显示内容，改数字不会更新数据或点位。";
+    note.textContent = metric ? (chart.pending ? "待复核，请检查标题、比较口径与解读。" : "双击指标卡修改数据，进入内部编辑调整样式。") : table ? (chart.pending ? "待复核：请检查标题、解读和合计。" : "双击表格修改数据，进入内部编辑调整样式。") : data ? (chart.pending ? "待复核：图表数据已变更，标题、指标和解读未同步。" : "双击图表编辑数据。进入内部编辑可调整文字和样式。") : "内部编辑仅修改显示内容，改数字不会更新数据或点位。";
     box.append(button, note);
     if (!sameTarget && scrollHost) scrollHost.scrollTop = 0;
     if (data) return;

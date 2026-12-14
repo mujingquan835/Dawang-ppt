@@ -1,3 +1,4 @@
+import { metricField } from '../authoring/metric-fields.mjs';
 // Isomorphic bidirectional sync between canvas element edits, slide.layoutVariants, and slide.semanticPage.
 // Zero Node dependencies so it runs identically in Node tests and the offline browser editor.
 
@@ -49,7 +50,7 @@ function stripNumberPrefix(s) {
   return String(s || '').replace(/^\s*(?:0?\d{1,2})\s{1,3}/, '').trim();
 }
 
-function splitValUnitText(rawText) {
+export function splitValUnitText(rawText) {
   const s = String(rawText ?? '').trim();
   const m = /^([+\-−]?\d[\d,.]*)\s*([%％a-zA-Z\u4e00-\u9fff]+)?$/.exec(s);
   if (m) return { value: m[1], unit: (m[2] || '').replace('％', '%') };
@@ -102,7 +103,7 @@ function replaceUniqueSemanticText(root, oldText, newText, protectGrid) {
   const matches = [];
   function visit(node) {
     for (const [key, value] of Object.entries(node)) {
-      if (protectGrid && node===root && (key==='table' || key==='barChart')) continue;
+      if (protectGrid && node===root && (key==='table' || key==='barChart' || key==='data')) continue;
       if (SKIP_SEM_KEYS.has(key) || ['readerTask', 'evidenceReason', 'selectionNote'].includes(key)) continue;
       if (value && typeof value === 'object') visit(value);
       else if ((typeof value === 'string' || typeof value === 'number') && String(value).trim() === oldText) {
@@ -117,30 +118,6 @@ function replaceUniqueSemanticText(root, oldText, newText, protectGrid) {
     node[key] = typeof node[key] === 'number' && /^-?\d+(?:\.\d+)?$/.test(numeric) ? Number(numeric) : newText;
   }
   return matches.length;
-}
-
-// Renderer IDs identify the same source metric even when a layout promotes or reorders it.
-function metricField(id, elements, page) {
-  const data = asList(page?.data);
-  const lead = Math.max(0, data.findIndex(d => d.highlight));
-  const target = data.findIndex(d => d.target != null);
-  const ordinary = /^m-(value|label)-(\d+)$/.exec(id);
-  if (ordinary) {
-    let index = Number(ordinary[2]) - 1;
-    if (target >= 0 && index >= target && elements.some(e => e.id === 'm-cp-after-value')) index++;
-    return { index, field: ordinary[1] };
-  }
-  if (id === 'm-cp-after-value' || id === 'm-cp-after-label') {
-    return { index: target, field: id.endsWith('value') ? 'value' : 'label' };
-  }
-  if (['v-bento-hval', 'v-bento-hlbl', 'v-split-skv', 'v-split-skl'].includes(id)) {
-    return { index: lead, field: /hval$|skv$/.test(id) ? 'value' : 'label' };
-  }
-  const card = /^(v-modern-kpi|v-bento-rkpi|v-(?:split|exec)-pg|(?:cv|sc|cl)-[a-z]+-pills)-(lbl|val)-(\d+)$/.exec(id);
-  if (!card) return null;
-  let index = Number(card[3]);
-  if (card[1] === 'v-bento-rkpi' && elements.some(e => e.id === 'v-bento-hval') && index >= lead) index++;
-  return { index, field: card[2] === 'lbl' ? 'label' : 'value' };
 }
 
 export function syncTextEditAcrossSlide(slide, elementId, oldText, newText) {
@@ -214,7 +191,7 @@ export function syncTextEditAcrossSlide(slide, elementId, oldText, newText) {
     } else {
       // Content slide
       if (HEADLINE_IDS.has(elementId)) {
-        if ((sem.table || sem.barChart) && sem.title === oldTrim) sem.title = newStr;
+        if ((sem.table || sem.barChart || sem.data) && sem.title === oldTrim) sem.title = newStr;
         setKeyLine(sem, newStr);
       } else if (elementId === 'eyebrow' || /^v-.*-ey-tx$/.test(elementId)) {
         sem.eyebrow = newStr;
@@ -248,7 +225,7 @@ export function syncTextEditAcrossSlide(slide, elementId, oldText, newText) {
         }
         if (!handled && oldTrim) {
           // Never interpret an unrelated free text edit as a bound cell change.
-          const protectGrid = elements.some(e=>e.tableGrid || e.barGrid);
+          const protectGrid = elements.some(e=>e.tableGrid || e.barGrid || e.metricSlot);
           if (!replaceUniqueSemanticText(sem, oldTrim, newTrim, protectGrid)) {
             const strippedOld = stripNumberPrefix(oldTrim);
             if (strippedOld && strippedOld !== oldTrim) {
@@ -314,7 +291,7 @@ export function syncTextEditAcrossSlide(slide, elementId, oldText, newText) {
     stripNumberPrefix(plainElementText(el)) === strippedOld);
   for (const v of variants) {
     if (!v || v.id === activeId || !Array.isArray(v.elements)) continue;
-    const cells = new Set(v.elements.flatMap(e=>e.tableGrid?.cells?.flat() || e.barGrid?.members || []));
+    const cells = new Set(v.elements.flatMap(e=>e.tableGrid?.cells?.flat() || e.barGrid?.members || (e.metricFor ? [e.id] : [])));
     const ambiguousInVariant = v.elements.filter(el => el.type === 'text' &&
       stripNumberPrefix(plainElementText(el)) === strippedOld).length > 1;
     for (const el of v.elements) {

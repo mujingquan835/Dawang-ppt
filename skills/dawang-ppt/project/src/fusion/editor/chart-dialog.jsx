@@ -142,10 +142,10 @@ export function openChartData(project,slide,submit,tab,kind) {
     window.alert('原稿已锁定，不能修改图表数据。');
     return;
   }
-  const Editor = ['bar','table'].includes(kind) ? TableSheet : tab === '文案复核' ? ReviewPanel : tab ? ChartSettings : Sheet;
+  const Editor = ['metric','bar','table'].includes(kind) ? TableSheet : tab === '文案复核' ? ReviewPanel : tab ? ChartSettings : Sheet;
   const dialog=document.createElement('dialog');
   dialog.className='chart-data';
-  dialog.setAttribute('aria-label',tab === '文案复核' ? tab : tab ? '图表设置' : kind==='table' ? '编辑表格数据' : '编辑图表数据');
+  dialog.setAttribute('aria-label',tab === '文案复核' ? tab : tab ? '图表设置' : kind==='metric' ? '编辑指标卡数据' : kind==='table' ? '编辑表格数据' : '编辑图表数据');
   document.body.append(dialog);
   const root=createRoot(dialog);
   const stop = e => { if (dialog.contains(e.target)) e.stopPropagation(); };

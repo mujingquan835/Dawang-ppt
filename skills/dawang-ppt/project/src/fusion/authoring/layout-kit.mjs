@@ -1,3 +1,4 @@
+import { metricProgress } from './metric-progress.mjs';
 import { chartFocus } from './chart-focus.mjs';
 import { textElement, imageElement, lineElement } from './elements.mjs';
 import { pickIcon, iconElements } from './icons.mjs';
@@ -507,14 +508,9 @@ function renderMetricCard({ id, num, cx, cy, cw, ch, it, solid, isPartner, theme
   elements.push({ type: 'shape', id: `${id}-tile-${num}`, component: solid ? 'highlightTile' : 'metricTiles', bounds: [cx, cy, cw, ch], style: { fill, ...(stroke ? { stroke, strokeWidth: 1.5 } : {}), radius: rad } });
   elements.push({ type: 'shape', id: accentBar ? `${id}-bar-${num}` : `${id}-trim-${num}`, bounds: [cx + 20, cy, Math.max(24, cw - 40), 5], style: { fill: topAccent, radius: 3 } });
 
-  const parseRatio = (val, note) => {
-    const n = (s) => { const m = String(s ?? '').replace(/,/g, '').match(/-?\d+(?:\.\d+)?/); return m ? Number(m[0]) : null; };
-    const v = n(val), t = note && /目标/.test(note) ? n(note) : null;
-    return v != null && t != null && t > 0 ? v / t : null;
-  };
-  const ratio = parseRatio(it.value, it.note);
+  const progress = metricProgress(it,iw);
   const hasTrend = Array.isArray(it.trend) && it.trend.length >= 2 && it.trend.every(Number.isFinite);
-  const barReserve = ratio != null ? 24 : 12;
+  const barReserve = progress ? 24 : 12;
   const innerH = ch - 12 - barReserve;
 
   const drawSparkline = (sx, sy, sw, sh, pts, strokeCol, dotCol) => {
@@ -666,13 +662,11 @@ function renderMetricCard({ id, num, cx, cy, cw, ch, it, solid, isPartner, theme
   }
 
   // Subtle mini target progress bar along the bottom edge when a numeric target is present
-  if (ratio != null) {
+  if (progress) {
     const barY = cy + ch - 14, barW = iw;
-    const fillPct = Math.max(0.14, Math.min(0.96, ratio > 1 ? 0.92 : ratio * 0.82));
-    const pinPct = ratio > 1 ? Math.max(0.55, Math.min(0.84, 0.92 / ratio)) : 0.82;
     elements.push({ type: 'shape', id: `${id}-prog-bg-${num}`, bounds: [cx + pad, barY, barW, 5], style: { fill: solid ? (p.dark ? mixHexLocal(r.primary, p.bg || '#0B1120', 0.35) : lighten(r.primary, 0.22)) : (p.line || '#E2E6EE'), radius: 3 } });
-    elements.push({ type: 'shape', id: `${id}-prog-fg-${num}`, bounds: [cx + pad, barY, Math.round(barW * fillPct), 5], style: { fill: solid ? (p.dark ? r.onPrimary : r.pop) : topAccent, radius: 3 } });
-    elements.push({ type: 'shape', id: `${id}-prog-pin-${num}`, bounds: [cx + pad + Math.round(barW * pinPct), barY - 3, 3, 11], style: { fill: solid ? p.inverse : p.ink, radius: 1 } });
+    elements.push({ type: 'shape', id: `${id}-prog-fg-${num}`, bounds: [cx + pad, barY, Math.max(1,progress.width), 5], style: { fill: !progress.width ? "none" : solid ? (p.dark ? r.onPrimary : r.pop) : topAccent, radius: 3 } });
+    elements.push({ type: 'shape', id: `${id}-prog-pin-${num}`, bounds: [cx + pad + progress.pin, barY - 3, 3, 11], style: { fill: solid ? p.inverse : p.ink, radius: 1 } });
   }
 
   return { elements, valueSize: finalValSize };

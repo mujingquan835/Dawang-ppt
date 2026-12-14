@@ -1,3 +1,4 @@
+import { attachMetricSlots } from './metric-fields.mjs';
 // Multi-layout variant generator for Dawang-PPT one-click "换版式" (Layout Switcher).
 // Generates 4-6 distinct, zero-overflow, 100% PPTX-native layout variants per slide
 // directly from the semantic outline page, reusing the Modern Web UI Component Library (ui-kit.mjs).
@@ -1172,6 +1173,7 @@ export function attachLayoutVariants({ deck, outline, palette, footer = '', base
           slide.layoutVariants.push(mv);
         }
       }
+      attachMetricSlots(slide,page);
       continue;
     }
 
@@ -1199,5 +1201,6 @@ export function attachLayoutVariants({ deck, outline, palette, footer = '', base
       .filter((v) => hasCompleteContent(v.elements));
     slide.layoutVariants = [classicVariant, ...verifiedExtra];
     slide.activeLayoutId = 'classic';
+    if (!specialRole) attachMetricSlots(slide,page);
   }
 }

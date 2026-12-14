@@ -1,3 +1,4 @@
+import { directionColor } from '../authoring/metric-fields.mjs';
 import { chartPaletteStyles } from './chart-data.mjs';
 // One-click whole-deck palette remapper for Dawang-PPT Studio editor (100% browser-pure, zero Node imports).
 // Accurately remaps primary/secondary/pop roles, derived tints, surfaces, strokes,
@@ -437,6 +438,15 @@ function ensureTextLegibility(elements, fallbackBg) {
     if (el.type !== 'text') continue;
     if (el.id === 'sec-watermark' || /watermark/i.test(el.id || '')) continue;
     const bg = enclosingShapeFill(el, shapes, fallbackBg);
+    if (el.metricSlot) el.metricSlot.dark=luminance(hexToRgb(bg))<0.52;
+    if (el.metricFor && el.runs) {
+      const dark=luminance(hexToRgb(bg))<0.52;
+      for (const run of el.runs) {
+        const match=/^(?:同比|环比)\s*([+−-]?[\d.]+)/.exec(run.text.trim());
+        run.style.color=el.manualStyle?.color ?? directionColor(match?parseFloat(match[1].replace('−','-')):0,dark);
+      }
+      el.style.color=el.runs[0].style.color;
+    }
     const fs = Number(el.style?.fontSize || 20);
     const fw = Number(el.style?.fontWeight || 400);
     const minC = fs >= 32 || (fs >= 24 && fw >= 700) ? 3.1 : 4.5;

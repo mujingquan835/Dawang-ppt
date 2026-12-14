@@ -404,7 +404,7 @@ function pageWriter({ page, zones, theme, measurer }) {
   };
   // The width a zone takes when it hugs its content, or null when it fills the line.
   const tightWidth = (zone, limit) => { if (zone === 'metrics') return tightFiguresWidth(limit); const change = zone === 'compare' ? changeRow(limit) : null; return change && change.width < limit ? change.width : null; };
-  const tileItem = (d, showTarget) => ({ label: d.label, value: d.value, unit: d.unit, ...(d.icon ? { icon: d.icon } : {}), ...(d.delta ? { delta: d.delta } : {}), ...(Array.isArray(d.trend) && d.trend.length >= 2 ? { trend: d.trend } : {}), ...(showTarget && d.target != null ? { note: `目标 ${targetText(d)}` } : {}) });
+  const tileItem = (d, showTarget) => ({ label: d.label, value: d.value, unit: d.unit, ...(d.icon ? { icon: d.icon } : {}), ...(d.delta ? { delta: d.delta } : {}), ...(Array.isArray(d.trend) && d.trend.length >= 2 ? { trend: d.trend } : {}), ...(showTarget && d.target != null ? { target:d.target, note: `目标 ${targetText(d)}` } : {}) });
   // Sizes that grow with the room are declared with the region, so the type-scale check knows they are intended.
   const sizesOf = (elements, ids) => [...new Set(elements.filter((e) => ids.includes(e.id)).flatMap((e) => [e.style?.fontSize, ...(e.runs || []).map((run) => run.style?.fontSize)]).filter(Number.isFinite))];
   // A box may only get bigger if what is inside it gets bigger too: try larger type, and if none fits keep the box at its natural height.
