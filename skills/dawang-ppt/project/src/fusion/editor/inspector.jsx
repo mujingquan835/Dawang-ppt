@@ -128,7 +128,7 @@ export function mountDeckPanel(container, api) {
   pageTitle.className = "deck-panel-sec-title";
   pageTitle.innerHTML = `<span>当前页面</span><span>第 ${slideIdx + 1} / ${slides.length} 页 · 16:9</span>`;
   pageSec.append(pageTitle);
-  if (slide?.chartReviewPending || slide?.tableReviewPending) {
+  if (slide?.barReviewPending || slide?.chartReviewPending || slide?.tableReviewPending) {
     const reminder = document.createElement("div");
     reminder.textContent = slide.tableReviewPending ? "表格已变更，请复核文案与合计。" : "待复核：图表数据已变更，标题、指标和解读未同步。";
     reminder.style.cssText = "color:#91440c;background:#fff4de;padding:8px;border-radius:6px";
@@ -706,7 +706,7 @@ function mountInspector(panel, selection, api, chart = null) {
     button.onclick = toggleChart;
     if (data) {
       const heading = document.createElement("strong");
-      heading.textContent = table ? "普通表格" : "折线图";
+      heading.textContent = chart.kind==="bar" ? "柱状图" : table ? "普通表格" : "折线图";
       heading.style.fontSize = "15px";
       const name = document.createElement("div");
       name.textContent = table ? data.title || "" : title || data.title || "未命名图表";
@@ -726,7 +726,7 @@ function mountInspector(panel, selection, api, chart = null) {
         action.onclick = () => chart.edit(tab);
         controls.append(action);
       }
-      if (!table) box.append(controls);
+      if (!table && chart.kind!=="bar") box.append(controls);
       if (chart.pending || chart.review?.length) {
         const review = document.createElement('button');
         review.className = 'fusion-action';

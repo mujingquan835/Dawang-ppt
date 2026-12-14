@@ -39,7 +39,7 @@ const css = `
 `;
 
 function FramePreview({project,slide,elements,frame}) {
-  const members = frame.tableGrid?.members || frame.chartMemberIds;
+  const members = frame.barGrid?.members || frame.tableGrid?.members || frame.chartMemberIds;
   const [x,y,w,h] = frame.bounds;
   const style = resolveSlideStyle(slide, project);
   return <>
@@ -142,7 +142,7 @@ export function openChartData(project,slide,submit,tab,kind) {
     window.alert('原稿已锁定，不能修改图表数据。');
     return;
   }
-  const Editor = kind==='table' ? TableSheet : tab === '文案复核' ? ReviewPanel : tab ? ChartSettings : Sheet;
+  const Editor = ['bar','table'].includes(kind) ? TableSheet : tab === '文案复核' ? ReviewPanel : tab ? ChartSettings : Sheet;
   const dialog=document.createElement('dialog');
   dialog.className='chart-data';
   dialog.setAttribute('aria-label',tab === '文案复核' ? tab : tab ? '图表设置' : kind==='table' ? '编辑表格数据' : '编辑图表数据');
@@ -155,6 +155,6 @@ export function openChartData(project,slide,submit,tab,kind) {
     root.unmount();
     dialog.remove();
   };
-  flushSync(()=>root.render(<Editor FramePreview={FramePreview} commonCss={css} tab={tab} project={project} slide={slide} submit={submit} close={()=>dialog.close()}/>));
+  flushSync(()=>root.render(<Editor kind={kind} FramePreview={FramePreview} commonCss={css} tab={tab} project={project} slide={slide} submit={submit} close={()=>dialog.close()}/>));
   dialog.showModal();
 }

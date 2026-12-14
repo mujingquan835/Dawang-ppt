@@ -98,11 +98,11 @@ function syncSpecialFieldAcrossVariants(variants, activeLayoutId, groupSet, newT
 }
 
 // Older elements may lack a field binding. An ambiguous old string is not a key.
-function replaceUniqueSemanticText(root, oldText, newText, protectTable) {
+function replaceUniqueSemanticText(root, oldText, newText, protectGrid) {
   const matches = [];
   function visit(node) {
     for (const [key, value] of Object.entries(node)) {
-      if (protectTable && node===root && key==='table') continue;
+      if (protectGrid && node===root && (key==='table' || key==='barChart')) continue;
       if (SKIP_SEM_KEYS.has(key) || ['readerTask', 'evidenceReason', 'selectionNote'].includes(key)) continue;
       if (value && typeof value === 'object') visit(value);
       else if ((typeof value === 'string' || typeof value === 'number') && String(value).trim() === oldText) {
@@ -214,7 +214,7 @@ export function syncTextEditAcrossSlide(slide, elementId, oldText, newText) {
     } else {
       // Content slide
       if (HEADLINE_IDS.has(elementId)) {
-        if (sem.table && sem.title === oldTrim) sem.title = newStr;
+        if ((sem.table || sem.barChart) && sem.title === oldTrim) sem.title = newStr;
         setKeyLine(sem, newStr);
       } else if (elementId === 'eyebrow' || /^v-.*-ey-tx$/.test(elementId)) {
         sem.eyebrow = newStr;
@@ -248,11 +248,11 @@ export function syncTextEditAcrossSlide(slide, elementId, oldText, newText) {
         }
         if (!handled && oldTrim) {
           // Never interpret an unrelated free text edit as a bound cell change.
-          const protectTable = elements.some(e=>e.tableGrid);
-          if (!replaceUniqueSemanticText(sem, oldTrim, newTrim, protectTable)) {
+          const protectGrid = elements.some(e=>e.tableGrid || e.barGrid);
+          if (!replaceUniqueSemanticText(sem, oldTrim, newTrim, protectGrid)) {
             const strippedOld = stripNumberPrefix(oldTrim);
             if (strippedOld && strippedOld !== oldTrim) {
-              replaceUniqueSemanticText(sem, strippedOld, stripNumberPrefix(newTrim) || newTrim, protectTable);
+              replaceUniqueSemanticText(sem, strippedOld, stripNumberPrefix(newTrim) || newTrim, protectGrid);
             }
           }
         }
@@ -314,7 +314,7 @@ export function syncTextEditAcrossSlide(slide, elementId, oldText, newText) {
     stripNumberPrefix(plainElementText(el)) === strippedOld);
   for (const v of variants) {
     if (!v || v.id === activeId || !Array.isArray(v.elements)) continue;
-    const cells = new Set(v.elements.flatMap(e=>e.tableGrid?.cells?.flat() || []));
+    const cells = new Set(v.elements.flatMap(e=>e.tableGrid?.cells?.flat() || e.barGrid?.members || []));
     const ambiguousInVariant = v.elements.filter(el => el.type === 'text' &&
       stripNumberPrefix(plainElementText(el)) === strippedOld).length > 1;
     for (const el of v.elements) {

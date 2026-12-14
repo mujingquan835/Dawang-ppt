@@ -1114,7 +1114,14 @@ export function attachLayoutVariants({ deck, outline, palette, footer = '', base
         for (const qi of asList(Array.isArray(page.quotes) ? page.quotes : page.quotes.items)) if (!needText(qi.author || qi.quote)) return false;
       }
       if (page.barChart) {
-        for (const c of asList(page.barChart.categories)) if (!needText(c)) return false;
+        // Categories can also appear in unrelated copy. Require plotted series and their legend.
+        const grid = els.find(e=>e.component==='groupedBarChart')?.barGrid;
+        const byId = new Map(els.map(e=>[e.id,e]));
+        if (!grid || grid.rows.length!==asList(page.barChart.categories).length ||
+            grid.legends.length!==asList(page.barChart.series).length ||
+            grid.members.some(id=>!byId.has(id)) ||
+            grid.rows.some(([id],i)=>byId.get(id)?.text!==String(page.barChart.categories[i])) ||
+            grid.legends.some(([,id],i)=>byId.get(id)?.text!==(page.barChart.series[i]?.name || '序列'+(i+1)))) return false;
       }
       if (page.lineChart) {
         for (const c of asList(page.lineChart.categories)) if (!needText(c)) return false;

@@ -1,3 +1,4 @@
+import { boundBar } from './bar-data.mjs';
 import { boundTable } from './table-data.mjs';
 import { openChartData } from './chart-dialog.jsx';
 import { mountSaveControls } from './save-controls.mjs';
@@ -242,6 +243,8 @@ if (seed) {
   }
 
   function component(p,s,els,id) {
+    const bar = boundBar(p,s,els);
+    if (bar?.ids.has(id)) return bar;
     const table = boundTable(p,s,els);
     return table?.ids.has(id) ? table : boundLineChart(p,s,els);
   }
@@ -252,11 +255,11 @@ if (seed) {
       const result = apply(command);
       if (result.ok) {
         const updated = project.slides.find(s => s.slideId === slideId);
-        const chart = (kind==='table'?boundTable:boundLineChart)(project, updated, updated.elements);
+        const chart = (kind==='bar'?boundBar:kind==='table'?boundTable:boundLineChart)(project, updated, updated.elements);
         insideChart = null;
         setSelectionList(chart.items.map(e => ({ slideId, elementId: e.id })));
         refreshSelection();
-        status(kind==='table' && !tab ? '表格已更新，请复核文案和合计' : tab === '文案复核' ? '复核结果已记录' : tab ? '图表展示已更新，源数据保持不变' : updated.chartReviewPending ? '图表已更新，标题、指标及解读待复核' : '图表已更新，已复核的引用未变');
+        status(kind==='bar' && !tab ? '柱状图已更新，请复核标题和解读' : kind==='table' && !tab ? '表格已更新，请复核文案和合计' : tab === '文案复核' ? '复核结果已记录' : tab ? '图表展示已更新，源数据保持不变' : updated.chartReviewPending ? '图表已更新，标题、指标及解读待复核' : '图表已更新，已复核的引用未变');
       }
       return result;
     }, tab, kind);
@@ -424,7 +427,7 @@ if (seed) {
         const title = items.find(e => e.id === 'lc-title')?.text;
         mountInspector(document.getElementById('deck-props'), { slideId, elementId: chart.frame.id }, api,
           { toggleChart, kind:chart.kind, data: chart.data, title, edit: tab => editChart(slideId, tab, chart.kind),
-            review: chart.kind==='table'?null:slide.chartReview, pending: chart.kind==='table'?slide.tableReviewPending:slide.chartReviewPending });
+            review: chart.kind==='bar'||chart.kind==='table'?null:slide.chartReview, pending: chart.kind==='bar'?slide.barReviewPending:chart.kind==='table'?slide.tableReviewPending:slide.chartReviewPending });
         return;
       }
       root.append(groupBox);

@@ -1,3 +1,4 @@
+import { boundBar, barPaletteStyles } from './bar-data.mjs';
 import { collectReview, copyLocked } from './chart-review.mjs';
 import { effectiveRule, layoutFor, checkFrame } from './chart-view.mjs';
 import { createTheme, multiLineChart, textWidth } from '../authoring/layout-kit.mjs';
@@ -84,19 +85,22 @@ function drawChart(slide, layout, theme, source, settings, position, [x,y,width,
 // Map only renderer-owned colors. A palette switch must never reset geometry or copy.
 export function chartPaletteStyles(project, slide, elements, layout, before, after) {
   const chart = boundLineChart(project, slide, elements);
-  if (chart?.frame.id !== 'lc-panel') return null;
-  const render = appearance => new Map(drawChart(slide, layout, createTheme(appearance), chart.data,
-    slide.chartView, layoutFor(slide, slide.chartView, layout), chart.frame.bounds).map(e => [e.id,e.style]));
-  const old = render(before), next = render(after);
+  const bar = boundBar(project,slide,elements);
+  if (!bar && chart?.frame.id !== 'lc-panel') return null;
   const styles = new Map();
-  for (const e of chart.items) {
-    const style = { ...e.style };
-    for (const key of ['color','fill','stroke','background']) {
-      if (Object.hasOwn(e.manualStyle || {},key)) continue;
-      if (style[key] != null && style[key] === old.get(e.id)?.[key] && next.get(e.id)?.[key] != null)
-        style[key] = next.get(e.id)[key];
+  for (const component of [chart,bar].filter(Boolean)) {
+    const render = appearance => component===bar ? barPaletteStyles(bar,appearance) : new Map(drawChart(slide, layout, createTheme(appearance), chart.data,
+      slide.chartView, layoutFor(slide, slide.chartView, layout), chart.frame.bounds).map(e => [e.id,e.style]));
+    const old = render(before), next = render(after);
+    for (const e of component.items) {
+      const style = { ...e.style };
+      for (const key of ['color','fill','stroke','background']) {
+        if (Object.hasOwn(e.manualStyle || {},key)) continue;
+        if (style[key] != null && style[key] === old.get(e.id)?.[key] && next.get(e.id)?.[key] != null)
+          style[key] = next.get(e.id)[key];
+      }
+      styles.set(e,style);
     }
-    styles.set(e,style);
   }
   return styles;
 }

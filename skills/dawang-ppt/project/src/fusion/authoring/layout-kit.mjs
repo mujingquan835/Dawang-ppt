@@ -2619,7 +2619,7 @@ export function groupedBarChart({ id, x, y, width, height, title = '', unit = ''
   const sers = (Array.isArray(series) ? series : []).slice(0, 3).map((s, si) => ({
     name: s?.name || `序列${si + 1}`,
     values: (Array.isArray(s?.values) ? s.values : []).map(parseChartNum),
-    tone: s?.tone || (si === 0 && (series.length > 1) ? 'muted' : 'primary'),
+    tone: s?.tone || (si === 0 && series.length > 1 ? 'muted' : si === 1 && series.length === 3 ? 'secondary' : 'primary'),
   }));
   if (!cats.length || !sers.length) return { elements: [], height: 0 };
   const isCompact = Boolean(theme?.compact);
@@ -2639,6 +2639,17 @@ export function groupedBarChart({ id, x, y, width, height, title = '', unit = ''
   const natural = isCompact ? 360 : 440;
   const h = Math.max(natural, height || 0);
   const elements = [{ type: 'shape', id: `${id}-panel`, component: 'groupedBarChart', bounds: [x, y, width, h], style: { fill: surf, stroke: p.line || '#E2E6EE', strokeWidth: 1.5, radius: rad } }];
+  function finish() {
+    const prefix = variant==='stacked' ? 's' : variant==='horizontal' ? 'h' : '';
+    const legends = sers.map((_,j)=>[`${id}-lgd-${j+1}`,`${id}-lgt-${j+1}`]);
+    const rows = cats.map((_,i)=>[
+      `${id}-cat-${i+1}`,
+      ...sers.map((_,j)=>`${id}-${prefix}b-${i+1}-${j+1}`),
+      ...(prefix==='s' ? [`${id}-sv-${i+1}`] : sers.map((_,j)=>`${id}-${prefix}v-${i+1}-${j+1}`)),
+    ]);
+    elements[0].barGrid = { variant, compact:isCompact, members:elements.map(e=>e.id), legends, rows };
+    return { elements, height: h };
+  }
   const iw = width - pad * 2;
   const headY = y + pad;
   const titleTxt = title ? (unit ? `${title}（${unit}）` : title) : '分组柱状对比';
@@ -2668,7 +2679,7 @@ export function groupedBarChart({ id, x, y, width, height, title = '', unit = ''
     const rowGap = 12;
     const rowH = Math.floor((plotH - rowGap * (cats.length - 1)) / cats.length);
     const lblW = Math.min(180, Math.round(iw * 0.16));
-    const maxV = Math.max(1, ...sers.flatMap((s) => s.values));
+    const maxV = Math.max(0,...sers.flatMap((s) => s.values)) || 1;
     const trackW = iw - lblW - 86;
     cats.forEach((cat, ci) => {
       const ry = plotTop + ci * (rowH + rowGap);
@@ -2679,14 +2690,14 @@ export function groupedBarChart({ id, x, y, width, height, title = '', unit = ''
       const startY = ry + Math.round((rowH - barsTotalH) / 2);
       sers.forEach((s, si) => {
         const v = s.values[ci] ?? 0;
-        const bw = Math.max(18, Math.round((v / maxV) * trackW));
+        const bw = Math.max(1, Math.round((v / maxV) * trackW));
         const by = startY + si * (subBarH + 4);
         const col = (si === sers.length - 1 && v === maxV) ? r.pop : serCol(s, si);
-        elements.push({ type: 'shape', id: `${id}-hb-${ci + 1}-${si + 1}`, bounds: [x + pad + lblW, by, bw, subBarH], style: { fill: col, radius: Math.round(subBarH / 2) } });
+        elements.push({ type: 'shape', id: `${id}-hb-${ci + 1}-${si + 1}`, bounds: [x + pad + lblW, by, bw, subBarH], style: { fill: v === 0 ? 'none' : col, radius: Math.round(subBarH / 2) } });
         elements.push(textElement({ id: `${id}-hv-${ci + 1}-${si + 1}`, text: String(v), bounds: [x + pad + lblW + bw + 8, by - 2, 68, subBarH + 4], style: theme.font(13, { fontWeight: si === sers.length - 1 ? 700 : 400, color: si === sers.length - 1 ? p.ink : muted, lineHeight: 1.2 }) }));
       });
     });
-    return { elements, height: h };
+    return finish();
   }
 
   const labelH = 32;
@@ -2702,29 +2713,29 @@ export function groupedBarChart({ id, x, y, width, height, title = '', unit = ''
 
   const groupW = iw / cats.length;
   if (variant === 'stacked') {
-    const sums = cats.map((_, ci) => sers.reduce((acc, s) => acc + (s.values[ci] ?? 0), 0));
-    const maxSum = Math.max(1, ...sums);
+    const sums = cats.map((_, ci) => Number(sers.reduce((acc, s) => acc + (s.values[ci] ?? 0), 0).toPrecision(15)));
+    const maxSum = Math.max(0,...sums) || 1;
     const barW = Math.min(72, Math.max(26, Math.round(groupW * 0.44)));
     cats.forEach((cat, ci) => {
       const gx = x + pad + ci * groupW + Math.round((groupW - barW) / 2);
       let curBottom = baseY;
       sers.forEach((s, si) => {
         const v = s.values[ci] ?? 0;
-        const bh = Math.max(6, Math.round((v / maxSum) * barAreaH));
+        const bh = Math.max(1, Math.round((v / maxSum) * barAreaH));
         const by = curBottom - bh;
         const col = si === sers.length - 1 && sums[ci] === maxSum ? r.pop : serCol(s, si);
-        elements.push({ type: 'shape', id: `${id}-sb-${ci + 1}-${si + 1}`, bounds: [gx, by, barW, bh], style: { fill: col, radius: si === sers.length - 1 ? 8 : 2 } });
-        curBottom = by - 2;
+        elements.push({ type: 'shape', id: `${id}-sb-${ci + 1}-${si + 1}`, bounds: [gx, by, barW, bh], style: { fill: v === 0 ? 'none' : col, radius: si === sers.length - 1 ? 8 : 2 } });
+        curBottom = by;
       });
-      elements.push(textElement({ id: `${id}-sv-${ci + 1}`, text: String(sums[ci]), bounds: [gx - 12, curBottom - 22, barW + 24, 20], style: theme.font(15, { fontWeight: 700, color: sums[ci] === maxSum ? r.pop : p.ink, textAlign: 'center', lineHeight: 1.2 }) }));
+      elements.push(textElement({ id: `${id}-sv-${ci + 1}`, text: String(sums[ci]), bounds: [gx - 12, curBottom - 24, barW + 24, 20], style: theme.font(15, { fontWeight: 700, color: sums[ci] === maxSum ? r.pop : p.ink, textAlign: 'center', lineHeight: 1.2 }) }));
       elements.push(textElement({ id: `${id}-cat-${ci + 1}`, text: String(cat), bounds: [Math.round(x + pad + ci * groupW), baseY + 8, Math.round(groupW), 22], style: theme.font(16, { fontWeight: 600, color: muted, textAlign: 'center', lineHeight: 1.2 }) }));
     });
-    return { elements, height: h };
+    return finish();
   }
 
   // Default 'grouped'
   const allVals = sers.flatMap((s) => s.values);
-  const maxV = Math.max(1, ...allVals);
+  const maxV = Math.max(0,...allVals) || 1;
   const lastSer = sers[sers.length - 1];
   const peakIdx = lastSer.values.indexOf(Math.max(...lastSer.values));
   const innerGap = 8;
@@ -2736,17 +2747,17 @@ export function groupedBarChart({ id, x, y, width, height, title = '', unit = ''
     const startX = Math.round(x + pad + ci * groupW + (groupW - pairW) / 2);
     sers.forEach((s, si) => {
       const v = s.values[ci] ?? 0;
-      const bh = Math.max(14, Math.round((v / maxV) * barAreaH));
+      const bh = Math.max(1, Math.round((v / maxV) * barAreaH));
       const bx = startX + si * (barW + innerGap);
       const by = baseY - bh;
       const isPeak = si === sers.length - 1 && ci === peakIdx;
       const col = isPeak ? r.pop : serCol(s, si);
-      elements.push({ type: 'shape', id: `${id}-b-${ci + 1}-${si + 1}`, bounds: [bx, by, barW, bh], style: { fill: col, radius: Math.min(8, Math.floor(barW / 3)) } });
+      elements.push({ type: 'shape', id: `${id}-b-${ci + 1}-${si + 1}`, bounds: [bx, by, barW, bh], style: { fill: v === 0 ? 'none' : col, radius: Math.min(8, Math.floor(barW / 3)) } });
       elements.push(textElement({ id: `${id}-v-${ci + 1}-${si + 1}`, text: String(v), bounds: [bx - 10, by - 22, barW + 20, 20], style: theme.font(14, { fontWeight: si === sers.length - 1 ? 700 : 400, color: isPeak ? r.pop : (si === sers.length - 1 ? p.ink : muted), textAlign: 'center', lineHeight: 1.2 }) }));
     });
     elements.push(textElement({ id: `${id}-cat-${ci + 1}`, text: String(cat), bounds: [Math.round(x + pad + ci * groupW), baseY + 8, Math.round(groupW), 22], style: theme.font(16, { fontWeight: 600, color: ci === peakIdx ? p.ink : muted, textAlign: 'center', lineHeight: 1.2 }) }));
   });
-  return { elements, height: h };
+  return finish();
 }
 
 // Explicit actual vs constant target. Never infer the task from title text.
