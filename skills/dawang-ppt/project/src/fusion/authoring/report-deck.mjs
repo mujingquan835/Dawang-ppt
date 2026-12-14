@@ -779,7 +779,7 @@ function pageWriter({ page, zones, theme, measurer }) {
     }
     if (z === 'lineChart') {
       const lc = page.lineChart || {}, lcStyle = page.lineChartStyle || 'line';
-      const built = multiLineChart({ id: 'lc', x, y, width: w, height: h, title: lc.title, unit: lc.unit, badge: lc.badge, categories: asList(lc.categories), series: asList(lc.series), theme, variant: lcStyle });
+      const built = multiLineChart({ id: 'lc', x, y, width: w, height: h, title: lc.title, unit: lc.unit, badge: lc.badge, categories: asList(lc.categories), series: asList(lc.series), emphasis: lc.emphasis, theme, variant: lcStyle });
       const ids = asList(lc.categories).map((_, i) => `lc-cat-${i + 1}`);
       return { height: built.height, width: w, elements: built.elements, frame: 'lc-panel', module: 'multiLineChart', variant: `${asList(lc.categories).length}-${lcStyle}`, title: 21, sizes: sizesOf(built.elements, ids), reason: '多序列平滑折线图直观呈现增长走势与目标对比', bindings: asList(lc.categories).map((_, i) => ({ ref: `${pid}:line-${i + 1}`, elementIds: [`lc-cat-${i + 1}`] })) };
     }

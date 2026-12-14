@@ -2748,7 +2748,96 @@ export function groupedBarChart({ id, x, y, width, height, title = '', unit = ''
   return { elements, height: h };
 }
 
-export function multiLineChart({ id, x, y, width, height, title = '', unit = '', badge = '', categories = [], series = [], theme, variant = 'line' }) {
+// Explicit actual vs constant target. Never infer the task from title text.
+function targetPlot({ id, theme, elements, emphasis, categories, series, unit, variant, x, y, w, h }) {
+  const valid = categories.length >= 2 && categories.length <= 12 && new Set(categories).size === categories.length &&
+    series.length === 2 && series[1]?.dashed && !series[0]?.dashed && unit === '%' &&
+    series.every(s => Array.isArray(s?.values) && s.values.length === categories.length &&
+      s.values.every(v => Number.isFinite(v) && v >= 0 && v <= Number.MAX_SAFE_INTEGER));
+  if (!valid || new Set(series[1].values).size !== 1) {
+    throw new Error('lineChart.emphasis 需要 2–12 个不重复类别、百分比实绩和固定虚线目标，两组非负数字需与类别一一对应');
+  }
+  const values = series[0].values, target = series[1].values[0];
+  const range = emphasis.mode === 'range-end';
+  const start = categories.indexOf(emphasis.from), end = categories.indexOf(emphasis.to);
+  if (range ? start < 0 || end <= start : emphasis.mode !== 'shortfall') {
+    throw new Error('lineChart.emphasis 请指定 shortfall 或按类别顺序指定 range-end 的 from、to');
+  }
+  const p = theme.palette, r = colorRoles(p), surf = p.surface || '#FFFFFF';
+  const muted = p.muted || '#64748B', context = mixHexLocal(r.primary, surf, 0.55);
+  const bars = variant === 'bars';
+  const tick = Math.max(5, Math.ceil((Math.max(target, ...values) - Math.min(bars ? 0 : target, ...values)) / 50) * 10);
+  const low = bars ? 0 : Math.max(0, Math.floor(Math.min(target, ...values) / tick) * tick - tick / 2);
+  const high = Math.ceil(Math.max(target, ...values) / tick) * tick + tick / 2;
+  const step = (w - 76) / categories.length;
+  const X = i => Math.round(x + 76 + step * (i + 0.5));
+  const Y = v => Math.round(y + 14 + (high - v) * (h - 36) / (high - low));
+  const line = (key, from, to, stroke, strokeWidth, dash = false) => elements.push(lineElement({
+    id: id + '-' + key, from, to, style: { stroke, strokeWidth, ...(dash ? { strokeDash: 'dash' } : {}) },
+  }));
+  const label = (key, text, cx, cy, size, color, fontWeight) => elements.push(textElement({
+    id: id + '-' + key, text, bounds: [cx - (size >= 24 ? 60 : 41), cy - size * 0.65, size >= 24 ? 120 : 82, size * 1.3],
+    style: theme.font(size, { color, fontWeight, textAlign: 'center', lineHeight: 1.2 }),
+  }));
+  const band = (key, first, last, fill) => elements.push({ type: 'shape', id: id + '-' + key,
+    bounds: [X(first) - step * 0.43, y, X(last) - X(first) + step * 0.86, h], style: { fill, radius: 10 } });
+  const worst = Math.min(target, ...values);
+  const isMain = i => range ? i === end : values[i] < target && values[i] === worst;
+  const outside = i => range && (i < start || i > end);
+  if (range) band('range', start, end, mixHexLocal(r.primary, surf, 0.93));
+  else values.forEach((v, i) => {
+    if (v < target) band('band-' + (i + 1), i, i, mixHexLocal(r.pop, surf, v === worst ? 0.87 : 0.94));
+  });
+  const axis = (v, isTarget) => {
+    const key = isTarget ? 'target' : 'tick-' + v;
+    line(key + '-line', [x + 76, Y(v)], [x + w, Y(v)], isTarget ? muted : p.line || '#E2E6EE', isTarget ? 2.5 : 1, isTarget);
+    label(key, v + unit, x + 33, Y(v), isTarget ? 19 : 16, isTarget ? p.ink : muted, isTarget ? 800 : 500);
+  };
+  for (let v = Math.ceil(low / tick) * tick; v <= high; v += tick) {
+    if (Math.abs(Y(v) - Y(target)) > 26) axis(v, false);
+  }
+  if (variant === 'area') {
+    const path = values.map((v, i) => `L ${X(i) - x} ${Y(v) - y}`).join(' ');
+    elements.push({ type: 'vector', id: id + '-area', bounds: [x, y, w, h], viewBox: [0, 0, w, h],
+      path: `M ${X(0) - x} ${h} ${path} L ${X(values.length - 1) - x} ${h} Z`,
+      style: { fill: mixHexLocal(r.primary, surf, 0.88), stroke: 'none', strokeWidth: 0 } });
+  }
+  values.forEach((v, i) => {
+    if (bars) {
+      const color = isMain(i) ? r.pop : outside(i) ? context : r.primary;
+      const width = Math.min(104, step * 0.78);
+      if (v > 0) elements.push({ type: 'shape', id: id + '-cb-' + (i + 1),
+        bounds: [X(i) - width / 2, Y(v), width, Y(0) - Y(v)], style: { fill: color, radius: 4 } });
+    } else if (i) {
+      const strong = range && i > start && i <= end;
+      line('seg-' + i, [X(i - 1), Y(values[i - 1])], [X(i), Y(v)], range && !strong ? context : r.primary, strong ? 6 : 4);
+    }
+  });
+  axis(target, true);
+  values.forEach((v, i) => {
+    const n = i + 1, cx = X(i), cy = Y(v);
+    const hot = isMain(i);
+    const compare = !range && v < target && !hot;
+    const active = hot || compare;
+    const ink = active ? readableInk(r.pop, surf) : outside(i) ? muted : p.ink;
+    if (active && v !== target) line('gap-' + n, [cx, Y(target)], [cx, cy], r.pop, hot ? 3 : 2, true);
+    if (!bars) {
+      const radius = hot ? 11 : compare ? 8 : 5;
+      const stroke = active ? r.pop : outside(i) ? context : r.primary;
+      elements.push({ type: 'shape', id: id + '-dot-1-' + n, shape: 'ellipse',
+        bounds: [cx - radius, cy - radius, radius * 2, radius * 2],
+        style: { fill: active ? r.pop : surf, stroke, strokeWidth: 3, radius } });
+    }
+    const size = hot ? 30 : compare ? 24 : 18;
+    const below = v < target && (!bars || Y(0) - cy > size * 1.3 + 14);
+    const onBar = hot ? r.onPop : outside(i) ? readableInk(p.ink, context) : r.onPrimary;
+    const offset = (below ? 1 : -1) * (size * 0.65 + (hot ? 13 : 9));
+    label('vl-1-' + n, v + unit, cx, cy + offset, size, bars && below ? onBar : ink, active ? 900 : 600);
+    label('cat-' + n, String(categories[i]), cx, y + h + 17, active ? 20 : 17, active ? ink : muted, active ? 800 : 500);
+  });
+}
+
+export function multiLineChart({ id, x, y, width, height, title = '', unit = '', badge = '', categories = [], series = [], emphasis, theme, variant = 'line' }) {
   const p = theme.palette, r = colorRoles(p);
   const cats = (Array.isArray(categories) ? categories : []).slice(0, 12);
   const sers = (Array.isArray(series) ? series : []).slice(0, 3).map((s, si) => ({
@@ -2757,7 +2846,10 @@ export function multiLineChart({ id, x, y, width, height, title = '', unit = '',
     dashed: Boolean(s?.dashed),
     tone: s?.tone || (si === 0 ? 'primary' : si === 1 ? 'muted' : 'pop'),
   }));
-  if (cats.length < 2 || !sers.length) return { elements: [], height: 0 };
+  if (cats.length < 2 || !sers.length) {
+    if (emphasis) throw new Error('lineChart.emphasis 缺少类别或数据系列');
+    return { elements: [], height: 0 };
+  }
   const isCompact = Boolean(theme?.compact);
   const surf = p.surface || '#FFFFFF';
   const rad = theme.radius ?? 14;
@@ -2793,6 +2885,10 @@ export function multiLineChart({ id, x, y, width, height, title = '', unit = '',
   const plotTop = headY + headH + 20;
   const labelH = 34;
   const plotH = h - (plotTop - y) - pad - labelH;
+  if (emphasis) {
+    targetPlot({ id, theme, elements, emphasis, categories, series, unit, variant, x: x + pad, y: plotTop, w: iw, h: plotH });
+    return { elements, height: h };
+  }
   const baseY = plotTop + plotH;
   const allVals = sers.flatMap((s) => s.values);
   const maxV = Math.max(...allVals);
