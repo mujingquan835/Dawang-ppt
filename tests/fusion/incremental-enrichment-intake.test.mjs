@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { normalizeAndLintOutline } from '../../skills/dawang-ppt/project/src/fusion/authoring/outline-normalizer.mjs';
 import { extractPortableProject } from '../../skills/dawang-ppt/project/src/fusion/portable/html.mjs';
 
 const cli = path.resolve(import.meta.dirname, '../../skills/dawang-ppt/scripts/dawang.mjs');
@@ -450,3 +451,54 @@ test('大纲评审口头主线、纯标题顺读与占比/漏斗确定性前提�
 
 
 
+
+function metricLint(copyMode, edit, prepare = () => {}) {
+  const data = [
+    { label: '目标营收', value: '4200', unit: '万' },
+    { label: '实际营收', value: '4800', unit: '万' },
+    { label: '立项预计增量', value: '6.8', unit: '万' },
+  ];
+  prepare(data);
+  const baseOutline = { copyMode, pages: [{ id: 'rev', role: 'analysis', keyLine: '年度营收', data }] };
+  const next = structuredClone(baseOutline);
+  edit(next.pages[0].data);
+  const { report } = normalizeAndLintOutline(next, { baseOutline });
+  return { ...report.baseComparison.pages[0], warnings: report.warnings };
+}
+
+for (const mode of [undefined, 'layout-only', 'locked-copy']) {
+  for (const [name, edit, expected] of [
+    ['互换', d => { [d[0].value, d[1].value] = [d[1].value, d[0].value]; },
+      [/data\[0\].value.*目标营收.*4200.*4800/, /data\[1\].value.*实际营收.*4800.*4200/]],
+    ['口径', d => { d[2].label = '实际增量'; }, [/data\[2\].label.*口径.*立项预计增量.*实际增量/]],
+    ['单位', d => { d[1].unit = '元'; }, [/data\[1\].unit.*实际营收.*万.*元/]],
+    ['换数', d => { d[1].value = '4900'; }, [/data\[1\].value.*实际营收.*4800.*4900/]],
+  ]) {
+    test(`指标核对 ${mode ?? '默认'} ${name}`, () => {
+      const result = metricLint(mode, edit);
+      assert.equal(result.status, mode ? 'locked-violation' : 'drift-warning');
+      const changes = result.warnings.filter(w => w.page === 'rev' && w.code === 'base-metric-changed');
+      assert.equal(changes.length, expected.length);
+      expected.forEach((pattern, i) => assert.match(changes[i].message, pattern));
+      assert.equal(result.warnings.some(w => w.code === 'base-figure-missing'), name === '换数');
+    });
+  }
+
+  test(`指标核对 ${mode ?? '默认'} 配色、换序、同值、重名`, () => {
+    const sameValue = d => { d[1].value = '4200'; };
+    const duplicate = d => { d[1].label = '目标营收'; };
+    for (const prepare of [sameValue, duplicate]) {
+      const result = metricLint(mode, d => { d.reverse(); d[0].color = '#112233'; }, prepare);
+      assert.equal(result.status, 'preserved');
+      assert.deepEqual(result.modifiedFields, []);
+      assert.equal(result.metricOrderChanged, true);
+    }
+    const equal = metricLint(mode, d => { d[1].unit = '元'; }, sameValue);
+    assert.equal(equal.modifiedFields.length, 1);
+    assert.match(equal.modifiedFields[0], /实际营收/);
+    const ambiguous = metricLint(mode, d => { d[1].value = '4200'; }, duplicate);
+    assert.equal(ambiguous.status, mode ? 'locked-violation' : 'drift-warning');
+    assert.ok(ambiguous.warnings.some(w => w.code === 'base-metric-ambiguous' && /无法唯一/.test(w.message)));
+    assert.ok(!ambiguous.warnings.some(w => w.code === 'base-metric-changed'));
+  });
+}

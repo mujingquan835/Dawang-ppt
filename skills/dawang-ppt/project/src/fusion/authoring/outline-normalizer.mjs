@@ -57,6 +57,60 @@ function collectPageCopySnapshot(page) {
   };
 }
 
+// Compare facts separately from the order-sensitive prose snapshot.
+function metricRows(page) {
+  return asList(page.data).map((row, index) => ({
+    index,
+    label: normalizeTextForDiff(row?.label),
+    value: String(row?.value ?? '').trim(),
+    unit: normalizeTextForDiff(row?.unit),
+  }));
+}
+
+function compareMetrics(before, after) {
+  const changes = [];
+  const fact = m => JSON.stringify([m.label, m.value, m.unit]);
+  const sameFacts = (a, b) => JSON.stringify(a.map(fact).sort()) === JSON.stringify(b.map(fact).sort());
+  if (sameFacts(before, after)) {
+    return { changes, orderChanged: before.some((m, i) => fact(m) !== fact(after[i])) };
+  }
+
+  const describe = rows => rows.map(m => `data[${m.index}]「${m.label}」${m.value} ${m.unit}`).join('、') || '无';
+  const change = (a, b, field) => {
+    const path = `data[${a.index}].${field}` + (a.index === b.index ? '' : ` → data[${b.index}].${field}`);
+    const subject = field === 'label' ? '标签/口径' : `「${a.label}」${field === 'unit' ? '单位' : '数值'}`;
+    changes.push({ code: 'base-metric-changed', detail: `${path} ${subject} “${a[field]}” → “${b[field]}”` });
+  };
+
+  const oldGroups = Map.groupBy(before, m => m.label);
+  const newGroups = Map.groupBy(after, m => m.label);
+  const removed = [], added = [];
+  for (const label of new Set([...oldGroups.keys(), ...newGroups.keys()])) {
+    const a = oldGroups.get(label) || [];
+    const b = newGroups.get(label) || [];
+    if (!label || a.length > 1 || b.length > 1) {
+      if (!sameFacts(a, b)) changes.push({
+        code: 'base-metric-ambiguous',
+        detail: `指标重名或缺少标签，无法唯一对应。原稿 ${describe(a)}，新稿 ${describe(b)}`,
+      });
+    } else if (!a.length) added.push(b[0]);
+    else if (!b.length) removed.push(a[0]);
+    else {
+      for (const field of ['value', 'unit']) {
+        if (a[0][field] !== b[0][field]) change(a[0], b[0], field);
+      }
+    }
+  }
+  // Only infer a label edit for a single unmatched pair with unchanged amount.
+  if (removed.length === 1 && added.length === 1 &&
+      removed[0].value === added[0].value && removed[0].unit === added[0].unit) {
+    change(removed[0], added[0], 'label');
+  } else if (removed.length || added.length) {
+    changes.push({ code: 'base-metric-set-changed', detail: `原稿移除 ${describe(removed)}，新稿新增 ${describe(added)}` });
+  }
+  return { changes, orderChanged: false };
+}
+
 function compareOutlineAgainstBase(baseOutline, nextOutline, warnings) {
   const basePages = asList(baseOutline?.pages);
   const nextPages = asList(nextOutline?.pages);
@@ -98,6 +152,13 @@ function compareOutlineAgainstBase(baseOutline, nextOutline, warnings) {
     const copyLocked = ['layout-only', 'locked-copy'].includes(String(nextPage?.copyMode || deckCopyMode));
     const additions = [];
     const modifiedFields = [];
+
+    const metrics = compareMetrics(metricRows(basePage), metricRows(nextPage));
+    for (const { code, detail } of metrics.changes) {
+      modifiedFields.push(detail);
+      const action = copyLocked ? '违反文案不变约束' : '请复核指标';
+      warnings.push({ page: pid, code, message: `第 ${pageNo} 页 (${pid}) ${detail}，${action}` });
+    }
 
     // 1. KeyLine check
     const keyLinePreserved = !baseSnap.keyLine || nextSnap.keyLine === baseSnap.keyLine || nextSnap.keyLine.includes(baseSnap.keyLine);
@@ -176,13 +237,14 @@ function compareOutlineAgainstBase(baseOutline, nextOutline, warnings) {
 
     const status = (copyLocked && modifiedFields.length)
       ? 'locked-violation'
-      : (missingFigures.length || !keyLinePreserved || missingItemTitles.length ? 'drift-warning' : 'preserved');
+      : (missingFigures.length || modifiedFields.length ? 'drift-warning' : 'preserved');
 
     pageDiffs.push({
       pageNo,
       id: pid,
       status,
       keyLinePreserved,
+      ...(metrics.orderChanged ? { metricOrderChanged: true } : {}),
       missingFigures,
       additions,
       modifiedFields,
@@ -1091,12 +1153,13 @@ export function renderOutlinePlanMarkdown(outline, report) {
       `## 🛡️ 基础内容边界核对（vs 原大纲 · 核心数值留存 ${bc.preservedBaseFigures}/${bc.totalBaseFigures}，${bc.figureRetentionPct}%）`,
       '',
     );
-    const stIcon = { preserved: '✅ 基础内容保留', 'drift-warning': '⚠️ 存在数值/标题变动', 'locked-violation': '❌ 违反文案不变约束', 'new-page': '➕ 新增页' };
+    const stIcon = { preserved: '✅ 基础内容保留', 'drift-warning': '⚠️ 请复核内容变动', 'locked-violation': '❌ 违反文案不变约束', 'new-page': '➕ 新增页' };
     for (const pd of bc.pages || []) {
       const addStr = pd.additions?.length ? `｜增量：${pd.additions.join('；')}` : '｜无文案增量';
       const missStr = pd.missingFigures?.length ? `｜缺少原数值：${pd.missingFigures.join('、')}` : '';
+      const orderStr = pd.metricOrderChanged ? '｜指标排列顺序变化，标签、数值和单位配对不变' : '';
       const modStr = pd.modifiedFields?.length ? `｜变动：${pd.modifiedFields.join('；')}` : '';
-      lines.push(`- **P${pd.pageNo} (\`${pd.id}\`)** ${stIcon[pd.status] || pd.status}${addStr}${missStr}${modStr}`);
+      lines.push(`- **P${pd.pageNo} (\`${pd.id}\`)** ${stIcon[pd.status] || pd.status}${addStr}${missStr}${modStr}${orderStr}`);
     }
   }
 
