@@ -16,6 +16,7 @@ import { SceneRoot } from '../scene/render.jsx';
 import { materializeElements, syncCompositionTextState } from '../scene/model.mjs';
 import { mergeEditorState } from '../project/import-goal.mjs';
 import { applyEditCommand } from './commands.mjs';
+import { boundLineChart } from './chart-selection.mjs';
 import { mountInspector, mountDeckPanel, mountMultiInspector } from './inspector.jsx';
 import { recomposeSingleSlide } from '../authoring/live-recompose.mjs';
 import { collectProjectFromIr } from '../export/ir-collect.mjs';
@@ -70,6 +71,9 @@ if (seed) {
   const sections = () => [...document.querySelectorAll('#deck > .fusion-slide')];
   let cropEditor = null, exportBusy = false, lastMerge = null;
   let selected = null, selectedList = [], selectionMode = 'group', redoSnapshots = [], restoring = false, saveQueue = Promise.resolve();
+  // Only the current editing scope is transient. The usual selection list drives
+  // drag, keyboard commands and undo for both whole charts and single elements.
+  let insideChart = null;
   const setSelectionList = (list) => {
     const seen = new Set();
     selectedList = (list || []).filter((item) => {
@@ -80,6 +84,8 @@ if (seed) {
       return true;
     });
     selected = selectedList[0] || null;
+    if (insideChart && (selectedList.length !== 1 || selected.slideId !== insideChart.slideId ||
+        !insideChart.ids.has(selected.elementId))) insideChart = null;
   };
   const isBackdropBounds = (b) => Array.isArray(b) && b[0] <= 2 && b[1] <= 2 && b[2] >= 1916 && b[3] >= 1076;
   const roots = new Map();
@@ -345,6 +351,14 @@ if (seed) {
     const scale = root.getBoundingClientRect().width / 1920;
     const u = (px) => px / (scale > 0 ? scale : 1);
 
+    const chart = boundLineChart(project, slide, allElements);
+    const whole = chart && selectedList.length === chart.ids.size && selectedList.every(s => chart.ids.has(s.elementId));
+    const inside = chart && insideChart && chart.ids.has(selected.elementId);
+    const toggleChart = () => {
+      insideChart = whole ? { slideId, ids: chart.ids } : null;
+      setSelectionList(whole ? [selected] : chart.items.map(e => ({ slideId, elementId: e.id })));
+      refreshSelection();
+    };
     if (selectedList.length === 1) {
       const element = allElements.find((e) => e.id === selected.elementId);
       const object = slide.objects?.find((o) => o.objectId === element?.parentId);
@@ -367,7 +381,7 @@ if (seed) {
       const field = document.getElementById('deck-props-field');
       field?.classList.remove('is-hidden');
       document.getElementById('deck-empty-panel')?.classList.add('is-hidden');
-      mountInspector(document.getElementById('deck-props'), selected, api);
+      mountInspector(document.getElementById('deck-props'), selected, api, inside ? { toggleChart } : null);
     } else {
       const items = selectedList.map((s) => allElements.find((e) => e.id === s.elementId)).filter(Boolean);
       const minX = Math.min(...items.map((e) => e.bounds[0]));
@@ -375,9 +389,20 @@ if (seed) {
       const maxX = Math.max(...items.map((e) => e.bounds[0] + e.bounds[2]));
       const maxY = Math.max(...items.map((e) => e.bounds[1] + e.bounds[3]));
       const groupBox = document.createElement('div');
-      groupBox.className = 'fusion-multi-box';
+      groupBox.className = whole ? 'fusion-selection' : 'fusion-multi-box';
       groupBox.dataset.editableSkip = 'true';
       groupBox.style.cssText = `position:absolute;left:${minX}px;top:${minY}px;width:${maxX - minX}px;height:${maxY - minY}px;border-width:${u(1.5)}px`;
+      if (whole) {
+        groupBox.style.cssText += `position:absolute;outline:${u(2)}px solid var(--ui-accent,#23338B);pointer-events:none;z-index:10000`;
+        groupBox.dataset.chart = chart.frame.id;
+        root.append(groupBox);
+        document.getElementById('deck-props-field')?.classList.remove('is-hidden');
+        document.getElementById('deck-empty-panel')?.classList.add('is-hidden');
+        const title = items.find(e => e.id === 'lc-title')?.text;
+        mountInspector(document.getElementById('deck-props'), { slideId, elementId: chart.frame.id }, api,
+          { toggleChart, data: chart.data, title });
+        return;
+      }
       root.append(groupBox);
       for (const item of items) {
         const b = item.bounds;
@@ -1017,6 +1042,14 @@ if (seed) {
     if (!slide) return [{ slideId, elementId }];
     const all = materializeElements(slide, project);
     const hit = all.find((x) => x.id === elementId);
+    const chart = boundLineChart(project, slide, all);
+    if (chart?.ids.has(elementId)) {
+      if (altKey || insideChart?.slideId === slideId) {
+        insideChart = { slideId, ids: chart.ids };
+        return [{ slideId, elementId }];
+      }
+      return [hit, ...chart.items.filter(e => e !== hit)].map(e => ({ slideId, elementId: e.id }));
+    }
     if (!altKey && hit?.groupId) {
       const members = all.filter((x) => x.groupId === hit.groupId).map((x) => ({ slideId, elementId: x.id }));
       if (members.length > 1) return members;
@@ -1414,6 +1447,17 @@ if (seed) {
     }
   });
   document.addEventListener('pointercancel', cancelDrag);
+
+  // Run before the shell's document capture listener enables inline text.
+  window.addEventListener('dblclick', (ev) => {
+    const node = ev.target.closest?.('#deck [data-fusion-element]');
+    if (!node || insideChart || cropEditor || !window.__canEditDeck?.()) return;
+    const slide = project.slides.find(s => s.slideId === node.closest('.slide')?.dataset.slideId);
+    if (!slide || !boundLineChart(project, slide, materializeElements(slide, project))?.ids.has(node.dataset.fusionElement)) return;
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+    status('图表数据只读。可进入内部编辑调整文字和样式。');
+  }, true);
 
   document.addEventListener('dblclick', (ev) => {
     const node = ev.target.closest?.('#deck [data-fusion-element][data-element-type="text"]');

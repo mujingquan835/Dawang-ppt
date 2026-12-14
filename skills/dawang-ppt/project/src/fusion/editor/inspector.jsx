@@ -647,7 +647,7 @@ export function mountDeckPanel(container, api) {
   container.append(scSec);
 }
 
-function mountInspector(panel, selection, api) {
+function mountInspector(panel, selection, api, chart = null) {
   const previous = panel.querySelector("#fusion-inspector");
   const sameTarget = previous?.dataset.selection === selection.slideId + "/" + selection.elementId;
   const scrollHost = panel.closest("#deck-panel");
@@ -688,6 +688,31 @@ function mountInspector(panel, selection, api) {
       "#fusion-inspector .fusion-input:focus,#fusion-inspector select:focus{outline:none;border-color:var(--ui-accent);box-shadow:0 0 0 2px var(--ui-accent-soft)}",
     ].join("");
     document.head.append(css);
+  }
+
+  if (chart) {
+    const { data, title, toggleChart } = chart;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "fusion-action";
+    button.textContent = data ? "进入内部编辑" : "返回整体";
+    button.onclick = toggleChart;
+    if (data) {
+      const heading = document.createElement("strong");
+      heading.textContent = "折线图";
+      heading.style.fontSize = "15px";
+      const name = document.createElement("div");
+      name.textContent = title || data.title || "未命名图表";
+      const summary = document.createElement("div");
+      summary.textContent = [data.categories.length + " 个类别", data.series.length + " 个系列", data.unit && "单位 " + data.unit].filter(Boolean).join(" · ");
+      box.append(heading, name, summary);
+    }
+    const note = document.createElement("div");
+    note.style.color = "var(--ui-muted)";
+    note.textContent = data ? "数据只读。进入内部编辑后，点击图中元素可调整文字和样式。" : "内部编辑仅修改显示内容，改数字不会更新数据或点位。";
+    box.append(button, note);
+    if (!sameTarget && scrollHost) scrollHost.scrollTop = 0;
+    if (data) return;
   }
 
   const project = api.getProject();

@@ -2887,6 +2887,7 @@ export function multiLineChart({ id, x, y, width, height, title = '', unit = '',
   const plotH = h - (plotTop - y) - pad - labelH;
   if (emphasis) {
     targetPlot({ id, theme, elements, emphasis, categories, series, unit, variant, x: x + pad, y: plotTop, w: iw, h: plotH });
+    elements[0].chartMemberIds = elements.map(e => e.id);
     return { elements, height: h };
   }
   const baseY = plotTop + plotH;
