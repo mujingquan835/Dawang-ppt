@@ -2,6 +2,7 @@
 // Zero Chrome launches, zero multi-round LLM contract ceremony, < 1 second end-to-end.
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { createFastMeasurer } from '../planning/fast-measurer.mjs';
 import { composeReportDeck, draftDeckClaims } from './report-deck.mjs';
 import { createAuthoredProject } from './create-project.mjs';
@@ -332,28 +333,35 @@ function buildLightweightScaffold(outline, paletteId) {
  * Outputs a single self-contained offline HTML (with FontFace WOFF2 dual fonts + AssetPool + fast editor)
  * and optionally a native editable PPTX directly from Deck IR.
  */
-export async function fastBuildDeck({
-  inputFile,
-  outFile,
-  pptxFile = null,
-  previewFile = null,
-  packFile = null,
-  palette = null,
-  header = 'tag',
-  footer,
-  fontFamily = 'Source Han Sans SC',
-  displayFamily = 'YouSheBiaoTiHei',
-  workspaceDir,
-  depth, restoreBase = false, repairDraft = false,
-  baseFile = null,
-  mergeFromHtml = null,
-  onlySlides = null,
-} = {}) {
+export async function fastBuildDeck(options = {}) {
+  return build(options);
+}
+
+async function build(options, originalDraft = null) {
+  const {
+    inputFile,
+    outFile,
+    pptxFile = null,
+    previewFile = null,
+    packFile = null,
+    palette = null,
+    header = 'tag',
+    footer,
+    fontFamily = 'Source Han Sans SC',
+    displayFamily = 'YouSheBiaoTiHei',
+    workspaceDir,
+    depth, restoreBase = false, repairDraft = false,
+    baseFile = null,
+    mergeFromHtml = null,
+    onlySlides = null,
+  } = options;
   const start = performance.now();
   const phases = {};
   const absInput = path.resolve(inputFile);
   const inputDir = path.dirname(absInput);
-  let raw = JSON.parse(fs.readFileSync(absInput, 'utf8'));
+  const combined = originalDraft !== null;
+  let raw = originalDraft ?? JSON.parse(fs.readFileSync(absInput, 'utf8'));
+  const sourceDraft = raw;
   let baseOutline = null;
   if (baseFile) {
     if (!Array.isArray(raw.pages) || !raw.pages.length) throw new Error('--base 仅支持有 pages 的非空大纲输入');
@@ -370,10 +378,28 @@ export async function fastBuildDeck({
       throw Error('--depth 仅用于完整大纲且需要 --preview，局部返工沿用原路径');
     if (restoreBase && baseFile && fs.realpathSync(baseFile) === fs.realpathSync(absInput))
       throw Error('需要独立原稿');
-    const {outline, ...result} = reviewDraft(raw,baseOutline,depth,restoreBase,repairDraft);
+    const {outline, ...result} = reviewDraft(raw,baseOutline,combined ? 'standard' : depth,restoreBase,repairDraft);
     review = result;
+    if (combined) {
+      review.depth = depth;
+      review.zoom = outline.pages.map((_,i)=>i+1);
+    }
     raw = outline;
     if (review.blocked) return {ok:false, review, error:'成稿复核存在未解决的差异，未写入输出'};
+  }
+  // Compare the same source under the same full-page audit. Never stage the
+  // alternate deck into the user's workspace or export it over their files.
+  const splitPages = review?.decisions?.filter(d=>d.split) || [];
+  let alternative;
+  if (splitPages.length) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(),'dawang-review-'));
+    try {
+      const alt = await build({...options, workspaceDir:path.join(dir,'workspace'),
+        outFile:path.join(dir,'combined.html'), pptxFile:null, previewFile:path.join(dir,'combined.png')}, sourceDraft);
+      alternative = {ok:alt.ok, issues:alt.review?.renderIssues, observed:alt.review?.observed};
+    } finally {
+      fs.rmSync(dir,{recursive:true,force:true});
+    }
   }
   let baseHtmlProject = null;
   if (mergeFromHtml) {
@@ -583,7 +609,27 @@ export async function fastBuildDeck({
     if (review) {
       review.renderIssues = checkRender(review,previewResult);
       review.blocked = review.renderIssues.length > 0;
-      review.observed = previewResult.views.map(({id,hot})=>({id,hot}));
+      review.observed = previewResult.views.map(({id,hot,texts})=>{
+        const action = review.decisions.find(d=>d.page===id && d.source==='talk.action');
+        if (!action) return {id,hot};
+        const blocks = texts.filter(t=>action.evidence.some(s=>t.replace(/\s/g,'').includes(s.replace(/\s/g,'')))).length;
+        return {id,hot,blocks};
+      });
+      if (alternative) {
+        const improved = splitPages.every(({page})=>{
+          const count = candidate=>candidate.observed?.find(v=>v.id===page)?.blocks || 0;
+          return count(review)===2 && count(review)>count(alternative);
+        });
+        const comparison = {combined:alternative, split:{ok:!review.blocked,issues:review.renderIssues,observed:review.observed}};
+        if (alternative.ok && (review.blocked || !improved)) {
+          const fallback = await build(options,sourceDraft);
+          fallback.review.comparison = {...comparison, selected:'combined',reason:'分写未通过复核或未产生独立提示'};
+          fallback.durationMs = Math.round(performance.now()-start);
+          return fallback;
+        }
+        review.comparison = {...comparison,selected:review.blocked ? null : 'split',
+          reason:review.blocked ? '两个方案均未通过' : alternative.ok ? '行动与限制条件可分开阅读' : '合写未通过复核'};
+      }
       delete previewResult.views;
     }
   }

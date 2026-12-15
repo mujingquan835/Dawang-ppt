@@ -1,4 +1,5 @@
 import { isDeepStrictEqual as equal } from 'node:util';
+import { editForPresentation } from './depth-editing.mjs';
 import { chartFocus } from './chart-focus.mjs';
 
 const compact = s => String(s ?? '').replace(/\s/g,'');
@@ -67,7 +68,8 @@ export function reviewDraft(input, base, depth, restore=false, repair=false) {
   const ids=outline.pages.map(p=>p.id);
   if (base && (!equal(ids,base.pages.map(p=>p.id)) || ids.some(id=>!id) || new Set(ids).size!==ids.length))
     return {outline,depth,blocked:true,findings:[{kind:'page-order',action:'block'}]};
-  const seen=new Set();
+  const seen=new Set(), decisions=[];
+  const editable=!base && !locked(input) && !input.pages.some(locked) && !input.layouts;
   for (const [i,p] of outline.pages.entries()) {
     const original=base?.pages[i], id=p.id || 'p'+(i+1);
     const report=f=>findings.push({page:id,...f});
@@ -107,13 +109,18 @@ export function reviewDraft(input, base, depth, restore=false, repair=false) {
       for (const m of outline.reportPlan?.materials || []) {
         if (m.page===id && m.use==='必讲') evidence.push(...[m.evidence].flat().filter(Boolean));
       }
-      if (depth==='fine' || p.lineChart || p.table || p.data || p.reviewKey || findings.some(f=>f.page===id && f.action==='review'))
+      const decision = editable && evidence.length && editForPresentation(p,depth);
+      if (decision) {
+        decisions.push({page:id,...decision});
+        evidence.push(...decision.evidence);
+      }
+      if (decision || depth==='fine' || p.lineChart || p.table || p.data || p.reviewKey || findings.some(f=>f.page===id && f.action==='review'))
         zoom.push(i+1);
     }
     checks.push({id,headline:title(p),hot,evidence,restoredText});
   }
   if (depth==='standard' && !zoom.length) zoom.push(1);
-  return {outline,depth,zoom,checks,findings,compared:!!base,blocked:findings.some(f=>f.action==='block')};
+  return {outline,depth,zoom,checks,findings,decisions,compared:!!base,blocked:findings.some(f=>f.action==='block')};
 }
 
 // Keep numeric boundaries even when rendered lines contain spaces.

@@ -133,3 +133,49 @@ test('无原稿的新草稿只有数据支持标题时才可调整焦点和删�
   assert.throws(()=>reviewDraft({...d,copyMode:'layout-only'},null,'standard',false,true));
   assert.throws(()=>reviewDraft(d,base,'standard',false,true));
 });
+
+function planned(page) {
+  return {pages:[{id:'area',role:'analysis',readerTask:'怎么安排？',...page}],
+    reportPlan:{materials:[{page:'area',use:'必讲',evidence:'甲'}]}};
+}
+const ranked = planned({keyLine:'前二大区占全年收入的80%',table:{
+  columns:['区域','收入（万元）','收入占比'],rows:[['甲','500','50%'],['乙','300','30%'],['丙','200','20%']]
+}});
+test('同源分级，合计来自可相加且逐行核对的金额，必须在成稿可见',()=>{
+  const src=structuredClone(ranked);
+  const fast=reviewDraft(src,null,'fast'), standard=reviewDraft(src,null,'standard');
+  assert.deepEqual(src,ranked);
+  assert.deepEqual(fast.outline,src);
+  const text=standard.outline.pages[0].statements[0].text;
+  assert.equal(text,'甲、乙合计 800 万元，全部区域合计 1,000 万元。');
+  const view={id:'area',heading:src.pages[0].keyLine,text:'甲'};
+  assert.ok(checkRender(standard,{views:[view],overflows:[]}).some(i=>i.part===text));
+  assert.deepEqual(checkRender(standard,{views:[{...view,text}],overflows:[]}),[]);
+});
+test('缺单位、分母不符、并列、重复区域和原稿保护时不添加计算结论',()=>{
+  for (const change of [p=>p.table.columns[1]='收入',p=>p.table.rows[0][2]='49%',p=>p.table.rows[1][1]='2,00',
+    p=>p.table.rows[2][0]='甲',p=>p.table.rows[2][0]='总计',p=>p.keyLine='前二大区占全年收入的81%',
+    p=>{p.table.rows=[['甲','60','60%'],['乙','20','20%'],['丙','20','20%']];},
+    p=>p.copyMode='layout-only',p=>p.order=['table'],p=>p.manualOverrides={}]){
+    const src=structuredClone(ranked); change(src.pages[0]);
+    assert.deepEqual(reviewDraft(src,null,'fine').outline,src);
+  }
+  for(const src of [ranked,{...ranked,copyMode:'locked-copy'},{pages:ranked.pages}])
+    assert.deepEqual(reviewDraft(src,src===ranked?ranked:null,'standard').outline,src);
+});
+test('时序与行动按语义分别组织，锁定样式、私密备注和显式编排保持原样',()=>{
+  const items=['甲','乙','丙'].map(title=>({title,detail:'确认分工。'}));
+  const talk={action:'请各区周五提交排期。缺少报价暂不追加。'};
+  const src=planned({items,talk});
+  const standard=reviewDraft(src,null,'standard'),fine=reviewDraft(src,null,'fine');
+  assert.equal(standard.outline.pages[0].statements[0].text,talk.action);
+  assert.equal(fine.outline.pages[0].statements.length,2);
+  assert.equal(fine.outline.pages[0].statements.map(s=>s.text).join(''),talk.action);
+  assert.ok(!src.pages[0].statements);
+  for(const p of [{itemStyle:'list'},{talk:{action:'请保密。暂不追加。'}},{statements:[]}]){
+    const d=planned({items,talk,...p});
+    assert.deepEqual(reviewDraft(d,null,'fine').outline,d);
+  }
+  const quarters=planned({items:['一季度','二季度建议','三季度'].map(title=>({title,detail:'确认分工。'}))});
+  assert.equal(reviewDraft(quarters,null,'standard').outline.pages[0].itemStyle,'cards');
+});

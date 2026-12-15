@@ -78,7 +78,7 @@ node <skill>/scripts/dawang.mjs fast:build "<临时目录>/outline.json" "<输�
 
 ### 第 3 步：复核成稿并修正
 
-完整新稿按[制作深度与成稿评审](references/fusion/finished-review.md)执行。赶时间选 fast，未指定的完整汇报先用 standard，需要逐页推敲时选 fine。版本名描述画面，例如「数据图表版」。听众、内容取舍和制作深度分别说明。
+完整新稿按[制作深度与成稿评审](references/fusion/finished-review.md)执行。赶时间选 fast，未指定的完整汇报先用 standard，需要逐页推敲时选 fine。制稿前就按深度做取舍。标准逐页找出听众需要却看不到的证据和行动，精修对有分歧的关键页实际出两种方案再取舍。交付前对照画面复核。版本名描述画面，例如「数据图表版」。听众、内容取舍和制作深度分别说明。
 
 1. 检查第 2 步 stdout 中的 `preview.overflows`（应为空数组 `[]`）及 `compose.sparse` / `compose.loose`。
 2. `read_file` **先看** `<临时目录>/preview.png`，做两项核查：
