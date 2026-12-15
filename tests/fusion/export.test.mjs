@@ -47,3 +47,45 @@ test("Archivo export selects the matching installed original weight, avoiding Of
   assert(xml.includes('typeface="Archivo SemiBold Black"'));
   assert(xml.includes('typeface="Archivo SemiBold ExtraBold"'));
 });
+
+async function exportedWeights(style, runs) {
+  const object = { id: "label", type: "text", bounds: [80, 80, 1400, 160],
+    text: runs?.map(run => run.text).join("") ?? "季度复盘 78%", style, runs };
+  const collection = { revision: "weights", slides: [{ slideId: "s", objects: [object] }] };
+  const { pptx } = composeEditablePptx(PptxGenJS, collection);
+  const zip = await JSZip.loadAsync(await writeEditablePackage(pptx, collection));
+  const xml = await zip.file("ppt/slides/slide1.xml").async("string");
+  assert(!xml.includes("<p:pic>"));
+  return [...xml.matchAll(/<a:r>(.*?)<\/a:r>/gs)].map(([, run]) => [
+    run.match(/<a:t>(.*?)<\/a:t>/s)[1], run.match(/<a:latin typeface="([^"]+)"/)[1],
+    /<a:rPr\b[^>]* b="1"/.test(run),
+  ]);
+}
+
+test("display faces respect normal and requested bold in editable text", async () => {
+  for (const fontFamily of ["YouSheBiaoTiHei", "优设标题黑"]) {
+    for (const [fontWeight, bold] of [[400, false], ["normal", false], ["500", false], [600, true], [700, true], ["bold", true]]) {
+      assert.deepEqual(await exportedWeights({ fontFamily, fontWeight }), [["季度复盘 78%", "优设标题黑", bold]]);
+    }
+  }
+});
+
+test("rich text inherits weight, honors explicit normal, and keeps independent emphasis", async () => {
+  const runs = [
+    { text: "继承", style: {} },
+    { text: "取消", style: { fontWeight: 400 } },
+    { text: "78%", style: { fontWeight: "700" } },
+    { text: "万元", style: { fontFamily: "Source Han Sans SC", fontWeight: "normal" } },
+    { text: "预算", style: { fontFamily: "Source Han Sans SC" } },
+  ];
+  assert.deepEqual(await exportedWeights({ fontFamily: "YouSheBiaoTiHei", fontWeight: 700 }, runs), [
+    ["继承", "优设标题黑", true], ["取消", "优设标题黑", false], ["78%", "优设标题黑", true],
+    ["万元", "思源黑体", false], ["预算", "思源黑体", true],
+  ]);
+});
+
+test("inherited Archivo weight selects the heavy face without double bold", async () => {
+  assert.deepEqual(await exportedWeights({ fontFamily: "Archivo", fontWeight: 900 }, [
+    { text: "Q2", style: {} }, { text: "78%", style: { fontWeight: 400 } },
+  ]), [["Q2", "Archivo SemiBold Black", false], ["78%", "Archivo SemiBold", false]]);
+});

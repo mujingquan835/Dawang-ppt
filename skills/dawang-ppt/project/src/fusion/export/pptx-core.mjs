@@ -5,7 +5,8 @@ function pickFont(stack, text, weight) {
     "Songti SC": "宋体-简",
     "PingFang SC": "苹方-简",
     "Hiragino Sans GB": "冬青黑体简体中文",
-    "Source Han Sans SC": "思源黑体 CN",
+    // Installed SC family alias shared by PowerPoint Mac and LibreOffice.
+    "Source Han Sans SC": "思源黑体",
     "YouSheBiaoTiHei": "优设标题黑",
   };
   const chosen = /[\u3400-\u9fff]/.test(text)
@@ -13,11 +14,16 @@ function pickFont(stack, text, weight) {
     : fonts[0];
   return aliases[chosen] || chosen;
 }
-function isBoldForPptx(fontFamily, fontWeight) {
-  const fam = String(fontFamily || "");
-  if (/Archivo/.test(fam) && Number(fontWeight) >= 750) return false;
-  if (/YouShe|优设/i.test(fam)) return true;
-  return Number(fontWeight) >= 600 || fontWeight === "bold";
+function pptxFontOptions(style, text, parent = {}) {
+  const family = style.fontFamily || parent.fontFamily;
+  const weight = style.fontWeight ?? parent.fontWeight ?? 400;
+  // A display face does not request synthetic bold. Only Archivo already
+  // encodes the requested heavy weight in a separate face selected above.
+  const heavyFace = /Archivo/.test(family) && Number(weight) >= 750;
+  return {
+    fontFace: pickFont(family, text, weight),
+    bold: !heavyFace && (Number(weight) >= 600 || weight === "bold"),
+  };
 }
 const VALID_ARROW_TYPES = new Set(["triangle", "stealth", "diamond", "oval", "arrow"]);
 function normalizeArrowType(v) {
@@ -78,9 +84,8 @@ function composeEditablePptx(PptxGenJS, collection, { title = "Dawang-PPT" } = {
         const runs = o.runs?.map((run) => ({
           text: sanitizeXmlText(run.text),
           options: {
-            fontFace: pickFont(run.style.fontFamily || st.fontFamily, run.text, run.style.fontWeight),
+            ...pptxFontOptions(run.style, run.text, st),
             fontSize: (run.style.fontSize || st.fontSize || 34) / 2,
-            bold: isBoldForPptx(run.style.fontFamily || st.fontFamily, run.style.fontWeight ?? st.fontWeight),
             italic: run.style.fontStyle === "italic",
             underline: run.style.textDecoration?.includes("underline") || false,
             strike: run.style.textDecoration?.includes("line-through") || false,
@@ -95,9 +100,11 @@ function composeEditablePptx(PptxGenJS, collection, { title = "Dawang-PPT" } = {
           ...(!isSingle ? { fit: "shrink" } : {}),
           ...(lhMult && !isSingle ? { lineSpacingMultiple: Number(lhMult.toFixed(2)) } : {}),
           breakLine: false,
-          fontFace: pickFont(st.fontFamily, o.text, st.fontWeight),
+          ...pptxFontOptions(st, o.text),
+          // PptxGenJS 4 treats false as missing when inheriting box options.
+          // Runs already resolve inheritance, so keep the box neutral for them.
+          ...(runs?.length ? { bold: false } : {}),
           fontSize: (st.fontSize || 34) / 2,
-          bold: isBoldForPptx(st.fontFamily, st.fontWeight),
           italic: st.fontStyle === "italic",
           color: color(st.color, "111111"),
           align,
