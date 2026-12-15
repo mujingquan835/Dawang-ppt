@@ -65,7 +65,7 @@ export function tableWithFlows({ theme, grid, header, table: t, flows, note }) {
 export function metricsWithEvidence({ theme, grid, header, hero, secondary = [], flow: f, notes = [], image, metricStyle = 'tile' }) {
   const p = theme.palette, top = header.bottom + 40, [lx, lw] = grid.span(0, 7), [rx, rw] = grid.span(7, 5), elements = [];
   let y = top;
-  const h = metrics(metricStyle, { id: 'hero', x: lx, y, width: lw, items: hero, size: metricStyle === 'plain' ? 128 : 96, theme }); elements.push(...h.elements); y += h.height + (metricStyle === 'plain' ? 20 : 16);
+  const h = metrics(metricStyle, { id: 'hero', insetX: 18, x: lx, y, width: lw, items: hero, size: metricStyle === 'plain' ? 128 : 96, theme }); elements.push(...h.elements); y += h.height + (metricStyle === 'plain' ? 20 : 16);
   if (secondary.length) {
     if (metricStyle === 'plain') { elements.push(lineElement({ id: 'hero-rule', from: [lx, y], to: [lx + lw, y], style: { stroke: p.line, strokeWidth: 2 } })); y += 24; }
     const s = metrics(metricStyle, { id: 'secondary', x: lx, y, width: lw, items: secondary, size: metricStyle === 'plain' ? 54 : 40, gap: metricStyle === 'plain' ? 40 : 24, theme, color: p.ink, highlight: -1 }); elements.push(...s.elements); y += s.height + 28;

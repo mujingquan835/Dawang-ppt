@@ -1,3 +1,4 @@
+import {buildPortableDeckHtmlInNode} from '../../../skills/dawang-ppt/project/src/fusion/shell/page.jsx';
 import fs from 'node:fs';import path from 'node:path';import assert from 'node:assert/strict';import {pathToFileURL} from 'node:url';
 import {chromium} from '../../../skills/dawang-ppt/project/node_modules/playwright-core/index.mjs';
 import {authored} from '../../../skills/dawang-ppt/examples/authored-minimal.mjs';
@@ -7,6 +8,9 @@ import {renderProject} from '../../../skills/dawang-ppt/project/src/fusion/scene
 import {createFusionServer} from '../../../skills/dawang-ppt/project/scripts/fusion-preview.jsx';
 import {extractPortableProject,validatePortableHtml,extractPortableMeta} from '../../../skills/dawang-ppt/project/src/fusion/portable/html.mjs';
 const dir=process.argv[2],fixture=structuredClone(authored);fixture.requirements.fixedPageCount=2;fixture.slides[0].elements.find(e=>e.id==='image').crop=[0,0,1,1];fixture.slides[0].elements.find(e=>e.id==='body').runs=[{text:'句内强调',style:{fontWeight:700,color:'#448877'}},{text:'与普通文字'}];fixture.slides.push({...structuredClone(fixture.slides[0]),slideId:'two'});const project=saveProject(path.join(dir,'deck-project.json'),createAuthoredProject(fixture),null).project;renderProject(project,path.join(dir,'index.html'));
+const missing=structuredClone(project);
+missing.slides[0].elements.find(e=>e.id==='image').src='missing-photo.jpg';
+assert.throws(()=>buildPortableDeckHtmlInNode(missing,{baseDir:dir}),/离线打包缺少本地媒体/);
 const server=await createFusionServer({dir});const browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});
 try{const page=await browser.newPage();await page.goto(`http://127.0.0.1:${server.address().port}/index.html`);await page.waitForFunction(()=>window.__fusionEditor);await page.evaluate(()=>window.__fusionEditor.ready());
 const html=await page.evaluate(()=>window.__fusionEditor.serializeHtml());const check=validatePortableHtml(html);assert(check.ok,JSON.stringify(check));const moved=path.join(dir,'relocated');fs.mkdirSync(moved);const file=path.join(moved,'重命名.html');fs.writeFileSync(file,html);

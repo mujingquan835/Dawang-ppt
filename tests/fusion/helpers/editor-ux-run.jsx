@@ -28,7 +28,7 @@ try {
  // Tab commits a field and focus moves to the next control of the rebuilt inspector.
  const size=page.getByLabel('字号（pt）',{exact:true});
  await size.fill('30');await size.press('Tab');
- await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='文字颜色');
+ await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='增大字号');
  assert.equal(await page.evaluate(()=>window.__fusionEditor.getProject().slides[0].elements.find(e=>e.id==='claim').style.fontSize),60);
 
  // Undo and redo from the top bar and the redo shortcut.
@@ -74,8 +74,9 @@ try {
  await page.locator('#fusion-undo').click();
  assert.deepEqual(await boundsOf('claim'),start);
 
- // Position and size are changed on the canvas only; the sidebar has no coordinate fields.
- for(const label of ['X','Y','宽度','高度'])assert.equal(await page.getByLabel(label,{exact:true}).count(),0);
+ // The inspector mirrors the canvas after keyboard movement and undo.
+ for(const [i,label] of ['X','Y','W','H'].entries())
+   assert.equal(await page.getByLabel(label,{exact:true}).inputValue(), String(Math.round(start[i])));
 
  // Double-click edits text; Esc leaves editing but keeps the selection, a second Esc deselects.
  cb=await claim.boundingBox();

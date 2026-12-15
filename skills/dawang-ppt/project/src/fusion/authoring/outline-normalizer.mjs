@@ -112,12 +112,37 @@ function compareMetrics(before, after) {
   return { changes, orderChanged: false };
 }
 
-function compareOutlineAgainstBase(baseOutline, nextOutline, warnings) {
+// Compare semantic leaves by position. Reordering rows or series changes attribution
+// even if every number remains present somewhere on the page.
+function evidenceFields(page) {
+  const fields = new Map();
+  const walk = (value, path) => {
+    if (value && typeof value === 'object') {
+      for (const [key, child] of Object.entries(value)) {
+        if (/^(style|color|fill|stroke|tone|highlight|emphasis|dashed|lineWidth|fontSize|fontFamily|from|source|layout)$/.test(key)) continue;
+        walk(child, Array.isArray(value) ? `${path}[${Number(key)+1}]` : `${path}.${key}`);
+      }
+    } else if (value != null) fields.set(path,String(value).trim());
+  };
+  for (const name of ['table','tables','lineChart','barChart','tracker','eyebrow','itemsHeading'])
+    walk(page[name],name);
+  asList(page.photos).forEach((photo,i)=>walk(photo?.caption,`photos[${i+1}].caption`));
+  asList(page.data).forEach((row,i)=>{
+    for (const key of ['target','delta','note','trend']) walk(row?.[key],`data[${i+1}].${key}`);
+  });
+  return fields;
+}
+
+export function compareOutlineAgainstBase(baseOutline, nextOutline, warnings) {
   const basePages = asList(baseOutline?.pages);
   const nextPages = asList(nextOutline?.pages);
   const baseById = new Map(basePages.map((p, i) => [p?.id || `p${i + 1}`, p]));
   const deckCopyMode = String(nextOutline?.copyMode || '').trim();
 
+  const isLocked = (...items) => items.some(item => ['locked-copy','layout-only'].includes(item?.copyMode?.trim()));
+  const deckLocked = isLocked(baseOutline, nextOutline);
+  const seen = new Set();
+  const indexById = new Map(basePages.map((p,i)=>[p.id || `p${i+1}`,i]));
   const pageDiffs = [];
   let totalBaseFigures = 0;
   let preservedBaseFigures = 0;
@@ -125,9 +150,12 @@ function compareOutlineAgainstBase(baseOutline, nextOutline, warnings) {
   nextPages.forEach((nextPage, idx) => {
     const pageNo = idx + 1;
     const pid = nextPage?.id || `p${pageNo}`;
-    const basePage = baseById.get(pid) || basePages[idx];
+    const basePage = baseById.get(pid);
+    const duplicate = seen.has(pid);
+    seen.add(pid);
     if (!basePage) {
-      pageDiffs.push({ pageNo, id: pid, status: 'new-page', missingFigures: [], additions: ['新增页面'], modifiedFields: [] });
+      warnings.push({page:pid, code:'base-page-added',message:`第 ${pageNo} 页新增页面 ${pid}`});
+      pageDiffs.push({ pageNo, id: pid, status: deckLocked || isLocked(nextPage) ? 'locked-violation' : 'new-page', missingFigures: [], additions: ['新增页面'], modifiedFields: [] });
       return;
     }
 
@@ -151,13 +179,24 @@ function compareOutlineAgainstBase(baseOutline, nextOutline, warnings) {
     const baseSnap = collectPageCopySnapshot(basePage);
     const nextSnap = collectPageCopySnapshot(nextPage);
     // A revision cannot silently relax a lock in the supplied original.
-    const lockMode = [basePage?.copyMode || baseOutline.copyMode, nextPage?.copyMode || deckCopyMode]
+    const lockMode = [basePage?.copyMode, baseOutline.copyMode, nextPage?.copyMode, deckCopyMode]
       .map(mode => String(mode || '').trim())
       .find(mode => mode === 'layout-only' || mode === 'locked-copy');
     const copyLocked = Boolean(lockMode);
     const additions = [];
     const modifiedFields = [];
 
+    const record = (code, detail) => {
+      modifiedFields.push(detail);
+      warnings.push({page:pid, code, message:`第 ${pageNo} 页 (${pid}) ${detail}，${copyLocked ? '违反锁稿约束' : '请复核'}`});
+    };
+    if (duplicate) record('base-page-duplicate','页面 ID 重复');
+    if (indexById.get(pid) !== idx) record('base-page-order',`原第 ${indexById.get(pid)+1} 页移至第 ${pageNo} 页`);
+    const before = evidenceFields(basePage), after = evidenceFields(nextPage);
+    for (const key of new Set([...before.keys(), ...after.keys()])) {
+      if (before.get(key) !== after.get(key))
+        record('base-evidence-changed',`${key}: ${before.get(key) ?? '（缺失）'} → ${after.get(key) ?? '（缺失）'}`);
+    }
     const metrics = compareMetrics(metricRows(basePage), metricRows(nextPage));
     for (const { code, detail } of metrics.changes) {
       modifiedFields.push(detail);
@@ -256,6 +295,15 @@ function compareOutlineAgainstBase(baseOutline, nextOutline, warnings) {
     });
   });
 
+  for (const [id,page] of baseById) {
+    if (seen.has(id)) continue;
+    const pageNo = indexById.get(id)+1;
+    const missingFigures = [...extractCoreFigures(`${keyLineTextOf(page)} ${collectPageNumericBlob(page)}`).values()];
+    totalBaseFigures += missingFigures.length;
+    warnings.push({page:id, code:'base-page-missing',message:`原第 ${pageNo} 页 (${id}) 整页缺失`});
+    pageDiffs.push({pageNo,id,status:deckLocked || isLocked(page) ? 'locked-violation' : 'drift-warning',
+      missingFigures, additions:[], modifiedFields:['整页缺失']});
+  }
   return {
     totalBaseFigures,
     preservedBaseFigures,

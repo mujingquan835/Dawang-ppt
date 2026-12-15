@@ -62,6 +62,31 @@ test('编辑评审、同值指标换版保存导出、显式局部返工与底�
     assert.deepEqual(merged.slides.map(s=>s.slideId),ids);
     assert.equal(merged.slides.find(s=>s.slideId==='p2').semanticPage.keyLine.text,'更新后');
   }
+  const original = {title:'指标核验',copyMode:'locked-copy',pages};
+  write('locked.json',original);
+  const locked = build('base.json','locked.html','--base',file('locked.json'));
+  assert.equal(locked.requirements.copyMode,'locked-copy');
+  const blocked=run('fast:build',file('patch.json'),file('forbidden.html'),'--merge-from',file('locked.html'),'--only','p2');
+  assert.notEqual(blocked.status,0);
+  assert.match(blocked.stderr,/锁稿/);
+  assert.ok(!fs.existsSync(file('forbidden.html')));
+
+  const manual=structuredClone(locked);
+  delete manual.requirements.copyMode;
+  const title=manual.slides[0].elements.find(e=>e.id==='title');
+  title.manualStyle={color:'#654321'};
+  title.style.color=title.manualStyle.color;
+  title.bounds[0]+=7;
+  title.manualBounds=true;
+  write('manual.json',manual);
+  build('manual.json','manual.html');
+  write('update.json',{pages:[{...pages[0],keyLine:'更新标题'}]});
+  const updated=build('update.json','updated.html','--merge-from',file('manual.html'),'--only','p1');
+  const headline=updated.slides[0].elements.find(e=>e.id==='title');
+  assert.deepEqual(headline.bounds,title.bounds);
+  assert.equal(headline.style.color,title.manualStyle.color);
+  assert.equal(headline.text,'更新标题');
+  assert.deepEqual(updated.slides[1],manual.slides[1]);
   fs.writeFileSync(file('invalid.html'),'<html></html>');
   for(const bad of ['absent.html','invalid.html']){
     const before=fs.readFileSync(file('merged.html'));

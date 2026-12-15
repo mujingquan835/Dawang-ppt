@@ -259,7 +259,8 @@ export function buildPortableDeckHtmlInNode(project, { baseDir = process.cwd(), 
         return;
       }
       const abs = value.startsWith('file:') ? fileURLToPath(value) : path.resolve(baseDir, value);
-      if (fs.existsSync(abs) && !localByAbs.has(abs)) {
+      if (!fs.existsSync(abs)) throw new Error('离线打包缺少本地媒体，请核对资源目录：' + value.slice(0, 180));
+      if (!localByAbs.has(abs)) {
         localByAbs.set(abs, { key: `f${localByAbs.size}`, abs, mime: mimeForExt(abs) });
       }
     }
@@ -308,6 +309,12 @@ export function buildPortableDeckHtmlInNode(project, { baseDir = process.cwd(), 
   };
 
   const tokenizedProject = resolveLocalMedia(structuredClone(project));
+  // Preserve source paths in the private workspace only. The offline copy
+  // can resolve its media by token and retain the original basename.
+  for (const entry of tokenizedProject.media?.entries || []) {
+    if (typeof entry.source === 'string' && (entry.source.startsWith('file:') || path.win32.isAbsolute(entry.source)))
+      entry.source = path.win32.basename(entry.source);
+  }
   const skipped = new Set(tokenizedProject.editorState?.skippedSlides || []);
   const slidesHtml = deckSlides(tokenizedProject)
     .map((s) => slideMarkup(s, tokenizedProject, skipped.has(s.slideId)))

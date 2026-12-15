@@ -59,7 +59,12 @@ for (const palette of ['blue-gold', 'primary-colors']) {
       const find = (id) => slide.elements.find((e) => e.id === id), c0 = find('t-head-c0'), rule = find('t-header-rule');
       if (c0 && rule && slide.elements.some((e) => /^t-bg-/.test(e.id)) && rule.bounds[2] > 1600) assert(c0.bounds[0] === 120 && rule.bounds[0] === 108, `${slide.slideId} table column starts at the text line: ${c0.bounds} ${rule.bounds}`);
       const seg = find('pd-seg-1'), title = find('pd-title-1');
-      if (seg && title) assert.equal(title.bounds[0], seg.bounds[0], `${slide.slideId} period text starts at its band`);
+      const card = find('pd-card-1');
+      if (card && title) {
+        assert.equal(title.bounds[0], card.bounds[0] + 18);
+        assert.equal(title.bounds[2], card.bounds[2] - 36);
+        assert(Math.abs(seg.bounds[0]+seg.bounds[2]/2-card.bounds[0]-card.bounds[2]/2)<=1);
+      } else if (seg && title) assert.equal(title.bounds[0], seg.bounds[0], `${slide.slideId} period text starts at its band`);
     }
     assert(slides.some((s) => s.elements.some((e) => /^t-bg-/.test(e.id))) && slides.some((s) => s.elements.some((e) => e.id === 'pd-title-1')), 'the matrix has a highlighted table and periods');
     // Wide tiles alone on a line that would leave much of it empty become one long strip across the line: the leading
@@ -95,9 +100,9 @@ for (const palette of ['blue-gold', 'primary-colors']) {
     assert.equal(el('p18', 'cmp-head').text, '2026 上半年 → 2026 下半年');
     assert.equal(el('p18', 'cmp-tile-3').component, 'highlightTile');
     assert.equal(el('p18', 'cmp-side-1'), undefined);
-    // A page that cannot fill the body has equal space above and below.
-    const zones = JSON.parse(fs.readFileSync(path.join(dir, 'authored.json'), 'utf8')).contentPlan.slides.find((s) => s.slideId === 'p7').visualDecision.zones, top = Math.min(...zones.map((z) => z.bounds[1])) - 146, bottom = 1010 - Math.max(...zones.map((z) => z.bounds[1] + z.bounds[3]));
-    assert(Math.abs(top - bottom) <= 2, `centred: ${top} above, ${bottom} below`);
+    // The current page body starts at 150 and puts 42% of spare height above content.
+    const zones = JSON.parse(fs.readFileSync(path.join(dir, 'authored.json'), 'utf8')).contentPlan.slides.find((s) => s.slideId === 'p7').visualDecision.zones, top = Math.min(...zones.map((z) => z.bounds[1])) - 150, bottom = 1010 - Math.max(...zones.map((z) => z.bounds[1] + z.bounds[3]));
+    assert(Math.abs(top - (top + bottom) * 0.42) <= 1, `optical centre: ${top} above, ${bottom} below`);
     // A step panel with room to spare is filled by cards and larger type, not by empty panel.
     const page = slides.find((s) => s.slideId === 'p13').elements, card = page.find((e) => e.id === 'fflow1-card-s1'), inCard = page.filter((e) => e.type === 'text' && e.bounds[0] >= card.bounds[0] && e.bounds[0] < card.bounds[0] + card.bounds[2] && e.bounds[1] >= card.bounds[1] && e.bounds[1] < card.bounds[1] + card.bounds[3]);
     assert(card, 'the flow became cards');

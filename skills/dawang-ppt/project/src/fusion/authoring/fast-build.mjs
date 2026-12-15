@@ -14,8 +14,41 @@ import { reportPalette } from './report-palettes.mjs';
 import { reviewDraft, checkRender } from './finished-review.mjs';
 import { renderPreviewGrid } from './preview-grid.mjs';
 import { attachLayoutVariants } from './layout-variants.mjs';
-import { normalizeAndLintOutline } from './outline-normalizer.mjs';
+import { compareOutlineAgainstBase, normalizeAndLintOutline } from './outline-normalizer.mjs';
 import { extractPortableProject } from '../portable/html.mjs';
+
+import { copyLocked } from '../editor/chart-review.mjs';
+
+function restoreManualOverrides(old, next, edits) {
+  const layouts = slide => new Map((slide.layoutVariants || []).map(v => [v.id, v]));
+  const variants = layouts(next);
+  const prior = layouts(old);
+  const active = old.activeLayoutId || 'classic';
+  prior.set(active, old);
+  if (Object.values(old.chartView?.layouts || {}).some(layout => layout.locked))
+    throw new Error(`${old.slideId} 图表已锁位，请在副本解锁后再重建该页`);
+  for (const [layout, source] of prior) {
+    const targets = [variants.get(layout)];
+    if (layout === (next.activeLayoutId || 'classic')) targets.push(next);
+    for (const e of source.elements || []) {
+      const moved = e.manualBounds || (layout === active && edits.some(edit =>
+        edit.slideId === old.slideId && edit.type === 'geometry' && edit.elementId === e.id));
+      if (!e.manualStyle && !moved) continue;
+      const destinations = targets.filter(Boolean);
+      if (!destinations.length) throw new Error(`${old.slideId} 人工调整的版式 ${layout} 已不存在`);
+      for (const target of destinations) {
+        const found = target.elements.find(item => item.id === e.id && item.type === e.type);
+        if (!found || (e.text !== found.text && e.id !== 'title'))
+          throw new Error(`${old.slideId}/${e.id} 人工调整与重建内容冲突，已停止写入`);
+        if (e.manualStyle) {
+          found.manualStyle = structuredClone(e.manualStyle);
+          found.style = {...found.style, ...found.manualStyle};
+        }
+        if (moved) { found.bounds = [...e.bounds]; found.manualBounds = true; }
+      }
+    }
+  }
+}
 
 function mergeProjectSlidesPreservingEdits(baseProject, incomingProject, rawPages = [], onlySlides = null) {
   const baseById = new Map((baseProject.slides || []).map((s) => [s.slideId, s]));
@@ -46,6 +79,19 @@ function mergeProjectSlidesPreservingEdits(baseProject, incomingProject, rawPage
     finalIds = incomingProject.slides.map((s) => s.slideId);
   }
 
+  const locked = slide => copyLocked(baseProject, slide);
+  if (copyLocked(baseProject,{}) && JSON.stringify(finalIds) !== JSON.stringify(baseOrder.filter(id=>!deletedSet.has(id))))
+    throw new Error('锁稿不能增删页面或调整顺序');
+  for (const [sid, old] of baseById) {
+    if (!locked(old) || deletedSet.has(sid)) continue;
+    if (!finalIds.includes(sid)) throw new Error(`锁稿页面 ${sid} 缺失`);
+    if (!targetSet.has(sid)) continue;
+    const next = incomingById.get(sid);
+    const single = slide => ({copyMode:'locked-copy',pages:[{...slide.semanticPage,id:sid}]});
+    if (!old.semanticPage || !next?.semanticPage ||
+        compareOutlineAgainstBase(single(old),single(next),[]).pages[0].status !== 'preserved')
+      throw new Error(`锁稿页面 ${sid} 不允许修改内容`);
+  }
   const mergedSlides = [];
   const preservedIds = [];
   const updatedIds = [];
@@ -54,7 +100,13 @@ function mergeProjectSlidesPreservingEdits(baseProject, incomingProject, rawPage
       mergedSlides.push(structuredClone(baseById.get(sid)));
       preservedIds.push(sid);
     } else if (incomingById.has(sid)) {
-      mergedSlides.push(structuredClone(incomingById.get(sid)));
+      const updated = structuredClone(incomingById.get(sid));
+      const old = baseById.get(sid);
+      if (old) {
+        if (locked(old)) updated.copyMode = old.copyMode || old.semanticPage?.copyMode || baseProject.requirements.copyMode;
+        restoreManualOverrides(old, updated, baseProject.sources?.userEdits || []);
+      }
+      mergedSlides.push(updated);
       updatedIds.push(sid);
     } else if (baseById.has(sid)) {
       mergedSlides.push(structuredClone(baseById.get(sid)));
@@ -65,9 +117,11 @@ function mergeProjectSlidesPreservingEdits(baseProject, incomingProject, rawPage
   // Re-sync page counter footers ("01 / N") across all slides after insert/merge
   const totalStr = String(mergedSlides.length).padStart(2, '0');
   mergedSlides.forEach((sl, idx) => {
+    if (preservedIds.includes(sl.slideId) && baseOrder.length === finalIds.length && baseOrder[idx] === sl.slideId) return;
     const curStr = String(idx + 1).padStart(2, '0');
     const syncFooterEls = (els) => {
       for (const el of els || []) {
+        if (el.manualStyle || el.manualBounds || !/^\s*\d+\s*\/\s*\d+\s*$/.test(el.text || '')) continue;
         if ((el.id === 'no' || el.id === 'num') && typeof el.text === 'string') {
           el.text = `${curStr} / ${totalStr}`;
         } else if (/^v-.*-ft-r$|^v-split-spg$/.test(el.id || '') && typeof el.text === 'string') {
@@ -93,6 +147,7 @@ function mergeProjectSlidesPreservingEdits(baseProject, incomingProject, rawPage
 
   const out = {
     ...incomingProject,
+    sources: {...incomingProject.sources, userEdits: [...(baseProject.sources?.userEdits || []), ...(incomingProject.sources?.userEdits || [])]},
     requirements: {
       ...incomingProject.requirements,
       ...(baseProject.requirements?.copyMode ? {copyMode:baseProject.requirements.copyMode} : {}),
@@ -376,6 +431,16 @@ export async function fastBuildDeck({
     }
     if (lintReport.reportPlan?.blocked) {
       return { ok: false, mode: 'fast-build-node', ...(review ? {review} : {}), outlineLint: outlineLintInfo, error: '材料去向或必讲证据缺失，已停止构建，未写入输出' };
+    }
+    // A revision that omits copyMode must still open locked in the offline editor.
+    if (baseOutline) {
+      const locks = new Set(['locked-copy','layout-only']);
+      if (locks.has(baseOutline.copyMode)) lintedOutline.copyMode = baseOutline.copyMode;
+      const modes = new Map(baseOutline.pages.map((page,i)=>[page.id || `p${i+1}`,page.copyMode]));
+      lintedOutline.pages.forEach((page,i)=>{
+        const mode = modes.get(page.id || `p${i+1}`);
+        if (locks.has(mode)) page.copyMode = mode;
+      });
     }
     const inheritedProjectId = lintedOutline.projectId
       || baseHtmlProject?.requirements?.projectId

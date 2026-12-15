@@ -102,7 +102,7 @@ test('实际 fast:build 从 DOM 拦截表头溢出，按原稿修正并重绘复
   fs.writeFileSync(path.join(dir,'bad.json'),JSON.stringify(d));
   function build(name,...extra){
     const p=spawnSync(process.execPath,[cli,'fast:build','bad.json',name+'.html','--workspace',name+'-ws',
-      '--depth','standard','--preview',name+'.png',...extra],{cwd:dir,encoding:'utf8'});
+      '--depth','standard','--preview',name+'.png',...extra],{cwd:dir,env:{...process.env,INIT_CWD:dir},encoding:'utf8'});
     assert.ok(p.stdout,p.stderr);
     return [p.status,JSON.parse(p.stdout)];
   }

@@ -386,7 +386,7 @@ function pageWriter({ page, zones, theme, measurer }) {
   const measuredSize = async (common) => {
     for (let size = common.figureSize; ; size -= 2) {
       const texts = metricTiles({ ...common, figureSize: size, y: 0 }).elements.filter((e) => e.type === 'text' && e.text), real = await measurer.texts(texts.map((e) => ({ ...e, bounds: [0, 0, 3000, e.bounds[3]] })));
-      if (size <= 24 || texts.every((e, i) => real[i].naturalWidth <= e.bounds[2])) return size;
+      if (size <= 24 || texts.every((e, i) => real[i].naturalWidth <= e.bounds[2] || (/-label-/.test(e.id) && e.bounds[3] >= e.style.fontSize * 2.5 && real[i].naturalWidth <= e.bounds[2] * 1.85))) return size;
     }
   };
   const figureItems = () => { const goals = page.data.filter((d) => d.target != null).length; return goals === 1 ? null : page.data.map((d) => tileItem(d, goals > 1)); };
@@ -523,7 +523,7 @@ function pageWriter({ page, zones, theme, measurer }) {
     const probes = page.data.map((d, i) => ({ id: `probe-${i}`, type: 'text', text: d.label || ' ', bounds: [0, 0, Math.floor((i === k ? aw : colW) - 24), 80], style: theme.font(ls, { textAlign: 'center' }), lastLine: true }));
     const lines = (await measurer.texts(probes)).map((m) => m.lines || 1);
     if (lines.some((l) => l > 2)) return null;
-    const labelLines = Math.max(...lines), valueH = Math.round(size * 1.25), natural = lineH * labelLines + 6 + valueH + 56 + 32, height = Math.max(natural, h || 0);
+    const labelLines = Math.max(...lines), valueH = Math.ceil(size * 1.34), natural = lineH * labelLines + 6 + valueH + 56 + 32, height = Math.max(natural, h || 0);
     const made = kpiStrip({ id: 'm', x: x + 16, y: y + 16, width: inner, height: height - 32, anchor: item(page.data[k]), anchorWidth: aw, items: others.map((i) => item(page.data[i])), size, anchorSize: size, labelSize: ls, labelLines, labelPosition: 'above', theme: solidTheme });
     // Element ids follow the data order, as the tiles' do: m-value-3 is the third figure wherever it sits.
     const rename = (id) => id === 'm-anchor-value' ? `m-value-${k + 1}` : id === 'm-anchor-label' ? `m-label-${k + 1}` : id.replace(/^m-(value|label)-(\d+)$/, (_, kind, j) => `m-${kind}-${others[Number(j) - 1] + 1}`);
@@ -546,7 +546,7 @@ function pageWriter({ page, zones, theme, measurer }) {
     const fits = (sz) => valueAt(page.data[k], sz) <= inner - pad * 2 && others.every((i) => valueAt(page.data[i], sz) <= (inner - pad * 2) * 0.6);
     let size = Math.min(fit?.size ?? metricSize, metricSize); while (size > 32 && !fits(size)) size -= 2;
     if (!fits(size)) return null;
-    const valueH = Math.round(size * 1.25), valueRun = (d, color, align) => ({ type: 'text', text: `${d.value}${d.unit ? ' ' + d.unit : ''}`, runs: [{ text: String(d.value), style: { fontSize: size, fontWeight: 900, color } }, ...(d.unit ? [{ text: ' ' + d.unit, style: { fontSize: unitOf(size), fontWeight: 300, color } }] : [])], style: theme.font(size, { fontWeight: 900, color, textAlign: align, lineHeight: 1.15 }) });
+    const valueH = Math.ceil(size * 1.34), valueRun = (d, color, align) => ({ type: 'text', text: `${d.value}${d.unit ? ' ' + d.unit : ''}`, runs: [{ text: String(d.value), style: { fontSize: size, fontWeight: 900, color } }, ...(d.unit ? [{ text: ' ' + d.unit, style: { fontSize: unitOf(size), fontWeight: 300, color } }] : [])], style: theme.font(size, { fontWeight: 900, color, textAlign: align, lineHeight: 1.15 }) });
     // Figure widths are measured, not estimated: a right-aligned figure box has to hold its figure exactly.
     const real = await measurer.texts(page.data.map((d, i) => ({ ...valueRun(d, p.ink, 'left'), id: `fig-${i}`, bounds: [0, 0, 3000, valueH] }))), figW = (i) => Math.ceil(real[i].naturalWidth) + 8;
     if (others.some((i) => figW(i) > (inner - pad * 2) * 0.6) || figW(k) > inner - pad * 2) return null;
@@ -616,7 +616,7 @@ function pageWriter({ page, zones, theme, measurer }) {
     const fits = (s) => { const { otherW, heroW } = widths(s); return heroW >= otherW * 1.4 && contentAt(items[k], s) <= heroW - 56; };
     // A long strip stays low: the figures grow to about twice the row's size, as far as every tile allows.
     let big = fit.size; if (!fits(big)) return null;
-    const cap = Math.min(120, Math.round(fit.size * 2)); while (big + 2 <= cap && fits(big + 2)) big += 2;
+    const cap = Math.min(116, Math.round(fit.size * 2)); while (big + 2 <= cap && fits(big + 2)) big += 2;
     const { otherW, heroW } = widths(big);
     const one = (it, width, figureSize, on) => ({ id: 'm', x: 0, width, size: metricSize, figureSize, columns: 1, gap: 0, highlight: on ? 0 : -1, highlightStyle: 'solid', fill: surf, theme: solidTheme, items: [it], ...(on ? {} : { iconCap: 0 }) });
     big = Math.min(await measuredSize(one(items[k], heroW, big, true)), await measuredSize({ ...one(items[others[0]], otherW * others.length + gap * (others.length - 1), big, false), columns: others.length, gap, items: others.map((i) => items[i]) }));
@@ -656,7 +656,7 @@ function pageWriter({ page, zones, theme, measurer }) {
         const beforeVal = endsWithSameUnit ? tRaw.slice(0, -d.unit.length).trim() : tRaw;
         const beforeUnit = hasOtherUnit ? '' : (d.unit || '');
         const pair = { id: 'm-cp', before: { label: '目标', value: beforeVal, unit: beforeUnit }, after: { label: d.label, value: d.value, unit: d.unit }, theme: solidTheme, solidAfter: true };
-        const items = others.map(({ o }) => tileItem(o, false)), probe = comparePair({ ...pair, x: 0, y: 0, width: pairW - 32 }), restStyle = { size: Math.min(metricSize, probe.elements.find((e) => e.id === 'm-cp-after-value').style.fontSize), grow: false }, natural = Math.max(probe.height + 32, others.length ? tiles('m', 0, 0, restW, items, 0, 0, -1, restStyle).natural : 0), height = Math.max(natural + stretch, h || 0);
+        const items = others.map(({ o }) => tileItem(o, false)), probe = comparePair({ ...pair, x: 0, y: 0, width: pairW - 32 }), restStyle = { size: Math.min(theme.roles.pageTitle.fontSize, metricSize, probe.elements.find((e) => e.id === 'm-cp-after-value').style.fontSize), grow: false }, natural = Math.max(probe.height + 32, others.length ? tiles('m', 0, 0, restW, items, 0, 0, -1, restStyle).natural : 0), height = Math.max(natural + stretch, h || 0);
         const cp = comparePair({ ...pair, x: x + 16, y: y + 16, width: pairW - 32, height: height - 32 }), t = others.length ? tiles('m', x + pairW, y, restW, items, height, 0, -1, restStyle) : { elements: [] }, parts = [...cp.elements, ...t.elements];
         const bindings = [{ ref: `${pid}:data-${gi + 1}`, elementIds: ['m-cp-after-value', 'm-cp-before-value'] }, ...others.map(({ i }, k) => ({ ref: `${pid}:data-${i + 1}`, elementIds: [`m-value-${k + 1}`] }))];
         const sizes = sizesOf(parts, bindings.flatMap((b) => b.elementIds));
@@ -683,7 +683,7 @@ function pageWriter({ page, zones, theme, measurer }) {
         const b = metricBento({ id: 'm', x, y, width: w, height: h, items, theme: solidTheme, highlight: metricFocus(page.data) });
         const bindings = page.data.map((d, i) => ({ ref: `${pid}:data-${i + 1}`, elementIds: [`m-value-${i + 1}`, ...(goals.length > 1 && d.target != null ? [`m-note-${i + 1}`] : [])] }));
         const sizes = sizesOf(b.elements, bindings.flatMap((x2) => x2.elementIds));
-        return { height: b.height, width: w, elements: b.elements, frame: 'm-tile-1', module: 'metricTiles', variant: `${items.length}-bento`, title: b.valueSize, sizes, reason: '重点数据放大形成 Bento 组合格，消除上下大面积留空', bindings };
+        return { height: b.height, width: w, elements: [panel('metrics-panel', [x, y, w, b.height]), ...b.elements], frame: 'metrics-panel', module: 'metricTiles', variant: `${items.length}-bento`, title: b.valueSize, sizes, reason: '重点数据放大形成 Bento 组合格，消除上下大面积留空', bindings };
       }
       const fit = figureRow(items, w, { base: baseSize('metrics') });
       if (page.figureForm === 'strip' && !goals.length) { const made = w >= W - 1 ? await stripRow(fit, x, y, w, h) : await stripColumn(fit, x, y, w, h); if (made) return made; }
@@ -691,7 +691,8 @@ function pageWriter({ page, zones, theme, measurer }) {
       if (fit) {
         const spanFull = w >= W - 1;
         const useW = spanFull ? w : fit.width;
-        const common = { id: 'm', x: x + 16, width: useW - 32, size: metricSize, figureSize: fit.size, columns: items.length, gap: 12, highlight: metricFocus(page.data), highlightStyle: 'solid', fill: surf, theme: solidTheme, items, iconCap: spanFull || fit.icons ? 68 : 0 };
+        if (spanFull && goals.length > 1 && fit.tight) fit.size = Math.min(100, Math.round(metricSize * 1.5));
+        const common = { id: 'm', x: x + 16, width: useW - 32, size: metricSize, figureSize: fit.size, columns: items.length, gap: 12, highlight: metricFocus(page.data), highlightStyle: 'solid', fill: surf, theme: solidTheme, items, iconCap: fit.icons || (spanFull && items.length === 2) ? 68 : 0 };
         await settleFigures('metrics', common);
         const natural = metricTiles({ ...common, y: 0 }).height + 32, height = Math.max(natural, h || 0), real = metricTiles({ ...common, y: y + 16, tileHeight: height - 32 });
         const bindings = page.data.map((d, i) => ({ ref: `${pid}:data-${i + 1}`, elementIds: [`m-value-${i + 1}`, ...(goals.length > 1 && d.target != null ? [`m-note-${i + 1}`] : [])] })), sizes = sizesOf(real.elements, bindings.flatMap((b) => b.elementIds));
@@ -900,7 +901,7 @@ function pageWriter({ page, zones, theme, measurer }) {
             bounds: [sx + 16, y + 10, sideW - 32, capH - 12],
             style: { fill: isNew ? r.band : (p.dark ? '#1E2C47' : '#EEF2F6'), radius: 10 },
           });
-          elements.push(text(`cmp-title-${k + 1}`, label, [sx + pad + 6, y + 15, innerW - 14, 28], theme.font(21, { fontWeight: 700, color: isNew ? solidFill : p.muted, textAlign: 'left', lineHeight: 1.25 })));
+          elements.push(text(`cmp-title-${k + 1}`, label, [sx + pad + 6, y + 15, innerW - 14 - (isNew && onward ? 124 : 0), 28], theme.font(21, { fontWeight: 700, color: isNew ? solidFill : p.muted, textAlign: 'left', lineHeight: 1.25 })));
           if (isNew && onward) {
             const pillW = 114, pillH = 26;
             elements.push({ type: 'shape', id: `cmp-newtag-${k + 1}`, bounds: [sx + sideW - pillW - 24, y + 15, pillW, pillH], style: { fill: r.pop, radius: 13 } });
@@ -1007,7 +1008,7 @@ function pageWriter({ page, zones, theme, measurer }) {
         });
         const elements = [panel('periods-panel', [x, y, w, height]), ...(heading ? [text('periods-head', heading, [x + 22, y + 12, w - 44, headBox], theme.roleStyle('sectionTitle', { color: readableInk(p.accent, p.pale), lineHeight: 1.3 }))] : []), ...vEls, ...present, ...lists];
         const ids = pds.map((pd, i) => [`pd-label-${i + 1}`, ...(pd.title ? [`pd-title-${i + 1}`] : []), ...asList(pd.points).map((_, k) => `pd-point-${i + 1}-${k + 1}`)]);
-        return { height, elements, frame: 'periods-panel', module: 'periodBand', variant: `${pds.length}-periods-vertical`, title: roles.sectionTitle.fontSize, sizes: sizesOf([...present, ...lists], ids.flat()), reason: '纵向时间轴清晰呈现阶段日期与里程碑明细', bindings: [...pds.map((_, i) => ({ ref: `${pid}:period-${i + 1}`, elementIds: ids[i] })), ...pds.slice(1).map((_, i) => ({ ref: `${pid}:periods`, edgeId: `e${i + 1}`, elementIds: [`pd-seg-${i + 1}`, `pd-seg-${i + 2}`] }))] };
+        return { height, elements, frame: 'periods-panel', module: 'periodBand', variant: `${pds.length}-periods-vertical`, title: roles.sectionTitle.fontSize, sizes: sizesOf(elements, ids.flat()), reason: '纵向时间轴清晰呈现阶段日期与里程碑明细', bindings: [...pds.map((_, i) => ({ ref: `${pid}:period-${i + 1}`, elementIds: ids[i] })), ...pds.slice(1).map((_, i) => ({ ref: `${pid}:periods`, edgeId: `e${i + 1}`, elementIds: [`pd-seg-${i + 1}`, `pd-seg-${i + 2}`] }))] };
       }
 
       // Variant 3: Executive Ribbon Band ('band') OR Default Linear Milestone Stepper ('stepper')
@@ -1057,7 +1058,7 @@ function pageWriter({ page, zones, theme, measurer }) {
       const lists = colsPd.flatMap(([cx, cw], i) => pointList({ id: `pd-point-${i + 1}`, x: cx + 18, y: cardTop + (isBand ? 18 : 48) + (heads[i] ? heads[i].bounds[3] + 8 : 0), width: cw - 36, points: asList(pds[i].points), size: pointSize, color: p.body || '#475569', theme, lh: 1.44 }));
       const elements = [panel('periods-panel', [x, y, w, height]), ...(heading ? [text('periods-head', heading, [x + 24, y + 12, w - 48, headBox], theme.roleStyle('sectionTitle', { color: readableInk(p.accent, p.pale), lineHeight: 1.3 }))] : []), ...stepperEls, ...present, ...lists];
       const ids = pds.map((pd, i) => [`pd-label-${i + 1}`, ...(pd.title ? [`pd-title-${i + 1}`] : []), ...asList(pd.points).map((_, k) => `pd-point-${i + 1}-${k + 1}`)]);
-      return { height, elements, frame: 'periods-panel', module: 'periodBand', variant: `${pds.length}-periods-${pdStyle}`, title: roles.sectionTitle.fontSize, sizes: sizesOf([...present, ...lists], ids.flat()), reason: isBand ? '顶部实色色带配阶段卡片直观呈现推进节奏' : '三态节点时间轴配合现代阶段卡片表达推进节奏', bindings: [...pds.map((_, i) => ({ ref: `${pid}:period-${i + 1}`, elementIds: ids[i] })), ...pds.slice(1).map((_, i) => ({ ref: `${pid}:periods`, edgeId: `e${i + 1}`, elementIds: [`pd-seg-${i + 1}`, `pd-seg-${i + 2}`] }))] };
+      return { height, elements, frame: 'periods-panel', module: 'periodBand', variant: `${pds.length}-periods-${pdStyle}`, title: roles.sectionTitle.fontSize, sizes: sizesOf(elements, ids.flat()), reason: isBand ? '顶部实色色带配阶段卡片直观呈现推进节奏' : '三态节点时间轴配合现代阶段卡片表达推进节奏', bindings: [...pds.map((_, i) => ({ ref: `${pid}:period-${i + 1}`, elementIds: ids[i] })), ...pds.slice(1).map((_, i) => ({ ref: `${pid}:periods`, edgeId: `e${i + 1}`, elementIds: [`pd-seg-${i + 1}`, `pd-seg-${i + 2}`] }))] };
     }
     const nthTable = /^table-(\d+)$/.exec(z);
     if (z === 'table' || nthTable) {
@@ -1194,7 +1195,7 @@ async function layoutPage({ page, plan, theme, measurer, layout, pageNo, total, 
   const [wide] = await measurer.texts([{ id: 'title', type: 'text', text: title, bounds: [0, 0, 3000, 56], style: theme.roleStyle('pageTitle', { fontWeight: useDisplayTitle ? 400 : 900, ...titleFontExtra }) }]);
   const safeWide = wide.naturalWidth * 1.06;
   const fitted = Math.floor(theme.roles.pageTitle.fontSize * titleW / Math.max(1, safeWide));
-  let titleStyle, titleBoxH = 56, ruleY = 128, titleY = (tagText || eyebrow) ? 62 : 46, pageTop = TOP;
+  let titleStyle, titleBoxH = 70, ruleY = 128, titleY = (tagText || eyebrow) ? 56 : 46, pageTop = TOP;
   if (fitted >= 28) {
     titleStyle = theme.roleStyle('pageTitle', { ...titleFontExtra, ...(safeWide > titleW ? { fontSize: fitted } : {}) });
   } else {
@@ -1305,6 +1306,7 @@ async function layoutPage({ page, plan, theme, measurer, layout, pageNo, total, 
     if (!row || row === 'photos' || (typeof row === 'object' && !Array.isArray(row))) return 0;
     if (typeof row === 'string') {
       if (isStatementZone(row)) return 0;
+      if (row === 'metrics' && !layout && heroFor(row, W)) return 0;
       if (row === 'metrics') return Math.min(34, Math.round(naturalH * 0.18));
       if (row === 'items' || row === 'specCard' || row === 'quotes') return Math.min(58, Math.round(naturalH * 0.26));
       return Math.min(128, Math.round(naturalH * 0.36));
@@ -1326,20 +1328,21 @@ async function layoutPage({ page, plan, theme, measurer, layout, pageNo, total, 
         const H = Math.min(curPhotoRowH, naturalPhotoHeight(singleColumns(page.photos, curPhotoRowH), W)), m = await render(row, { x: L, y, w: W, h: H, across: true });
         placeModule(m, row, [L, y, W, H]); y += H + gap; naturalUsed += H;
       } else if (typeof row === 'string') {
-        // Standalone full-width module rows always span the full content width `W` from left margin `L` to right margin,
-        // keeping clean vertical alignment with every full-width card below instead of shrinking into a centred narrow patch.
+        // Keep an explicitly requested compact tile group centred in its row.
         const big = !layout && heroFor(row, W);
         const targetH = extraH > 0 ? info.h + extraH : undefined;
-        const m = await render(row, { x: L, y, w: W, hero: big, ...(targetH ? { h: targetH, stretch: extraH } : {}) });
-        placeModule(m, row, [L, y, m.width || W, m.height]); y += m.height + gap; naturalUsed += info.h;
+        const width = row === 'metrics' && page.figureStyle === 'tiles' && !big ? (tightFiguresWidth(W) || W) : W;
+        const left = L + Math.round((W - width) / 2);
+        const m = await render(row, { x: left, y, w: width, hero: big, ...(targetH ? { h: targetH, stretch: extraH } : {}) });
+        placeModule(m, row, [left, y, m.width || width, m.height]); y += m.height + gap; naturalUsed += info.h;
       } else if (Array.isArray(row)) {
         const h = info.h + extraH; let x = L, tallest = h;
         for (const [i, z] of row.entries()) {
           // A module with much less to say than its neighbour (a one-sentence label beside a row of figures) keeps its own
           // height and sits in the middle of the row; one with nearly as much is drawn as tall as the row (user decision 2026-11-10).
           const own = await render(z, { x, y, w: info.ws[i] });
-          const canBento = z === 'metrics' && asList(page.data).length >= 3 && asList(page.data).length <= 5 && h >= 340 && info.ws[i] <= 1180;
-          const short = !canBento && own.height < h * EQUAL_HEIGHT_SHARE;
+          const canBento = page.figureForm !== 'strip' && z === 'metrics' && asList(page.data).length >= 3 && asList(page.data).length <= 5 && h >= 340 && info.ws[i] <= 1180;
+          const short = !(row.includes('metrics') && asList(page.data).length === 1) && !canBento && own.height < h * EQUAL_HEIGHT_SHARE;
           const m = short ? await render(z, { x, y: y + Math.round((h - own.height) / 2), w: info.ws[i] }) : await render(z, { x, y, w: info.ws[i], h, stretch: extraH, rowNatural: info.h, bento: canBento });
           placeModule(m, z, [x, short ? y + Math.round((h - own.height) / 2) : y, info.ws[i], m.height]); x += info.ws[i] + (info.gap || baseGap); tallest = Math.max(tallest, short ? h : m.height);
         }
@@ -1641,14 +1644,17 @@ async function layoutCover({ page, plan, theme, measurer, deckTitle }) {
   } else top = Math.round((1080 - groupH - noteH) / 2);
   if (top < 64) throw new PageOverflow(`${page.id} 封面文字太多`);
   const panelW = mode === 'column' && !containCoverPhoto ? 1920 - columnW : 1920;
+  // Keep cover decoration inside the panel and out of the photo column.
   const orbOuter = isLightHero ? '#EEF2F7' : (p.dark ? '#122038' : lighten(fill, 0.055));
   const orbInner = isLightHero ? '#E2E8F0' : (p.dark ? '#192B4B' : lighten(fill, 0.105));
   const elements = [
     { id: 'cover-panel', type: 'shape', bounds: [0, 0, panelW, 1080], style: { fill } },
     { id: 'cover-edge-bar', type: 'shape', bounds: [0, 0, 12, 1080], style: { fill: roles.pop || pop } },
-    { id: 'cover-orb-outer', type: 'shape', shape: 'ellipse', bounds: [Math.max(760, panelW - 640), -220, 760, 760], style: { fill: orbOuter, radius: 380 } },
-    { id: 'cover-orb-inner', type: 'shape', shape: 'ellipse', bounds: [Math.max(920, panelW - 450), -90, 460, 460], style: { fill: orbInner, radius: 230 } },
-    { id: 'cover-orb-foot', type: 'shape', shape: 'ellipse', bounds: [-180, 760, 520, 520], style: { fill: orbOuter, radius: 260 } },
+    ...(!frame ? [
+      { id: 'cover-orb-outer', type: 'shape', shape: 'ellipse', bounds: [panelW-540, 28, 500, 500], style: { fill: orbOuter, radius: 250 } },
+      { id: 'cover-orb-inner', type: 'shape', shape: 'ellipse', bounds: [panelW-430, 118, 300, 300], style: { fill: orbInner, radius: 150 } },
+      { id: 'cover-orb-foot', type: 'shape', shape: 'ellipse', bounds: [36, 750, 290, 290], style: { fill: orbOuter, radius: 145 } },
+    ] : []),
   ];
   let y = top;
   if (page.eyebrow) {
@@ -1706,7 +1712,7 @@ async function layoutCover({ page, plan, theme, measurer, deckTitle }) {
     }
   }
   if (mode === 'column' && page.note) { const last = design.metrics || design.cover, bottom = 1080 - 96 - 28 + 32; last.box = [x, last.box[1], w, bottom - last.box[1]]; }
-  for (const [z, { m, box }] of Object.entries(design)) { plan.visualDecision.zones.find((v) => v.id === z).bounds = box; Object.assign(plan.regions.find((r) => r.zoneId === z), { ...(m.frame ? { frameElementId: m.frame } : { frameElementId: undefined, openGroup: true, padding: 0 }), typography: { title: Math.max(m.title, theme.roles.body.fontSize), body: theme.roles.body.fontSize }, module: { name: m.module, variant: m.variant }, designReference: { source: '原创', principle: m.reason }, representation: m.variant, reason: m.reason, bindings: m.bindings }); }
+  for (const [z, { m, box }] of Object.entries(design)) { plan.visualDecision.zones.find((v) => v.id === z).bounds = box; Object.assign(plan.regions.find((r) => r.zoneId === z), { ...(m.frame ? { frameElementId: m.frame } : { frameElementId: undefined, openGroup: true, padding: 0 }), typography: { title: Math.max(m.title, theme.roles.body.fontSize), body: theme.roles.body.fontSize, ...(m.sizes ? { allowedSizes: m.sizes } : {}) }, module: { name: m.module, variant: m.variant }, designReference: { source: '原创', principle: m.reason }, representation: m.variant, reason: m.reason, bindings: m.bindings }); }
   plan.typographyRoles = theme.roles;
   const basis = page.keyLine.from || '封面状态句'; if (page.keyLine.source === 'quoted') plan.keyLine.from = basis; else plan.keyLine.support = [basis];
   Object.assign(plan.visualDecision, { pattern: '封面', focus: { elementId: 'title', ...(focus ? { text: focus } : {}) }, layout: [{ plain: '整页高定主色，名称、状态句和暗色流光指标舱上下居中', band: '名称和状态句在上，宽图横跨页面下部', window: '文字一组在左上下居中，横图按原比例出血到右边', column: '主色块放文字，竖图占满右侧整列' }[mode], data.length && '数字紧跟状态句'].filter(Boolean).join('，') });
@@ -1984,7 +1990,7 @@ async function layoutSection({ page, plan, theme, measurer, sectionNo, pageNo, t
     const vz = plan.visualDecision.zones.find((v) => v.id === z);
     const rg = plan.regions.find((r) => r.zoneId === z);
     if (vz) vz.bounds = box;
-    if (rg) Object.assign(rg, { frameElementId: undefined, openGroup: true, padding: 0, typography: { title: Math.max(m.title, theme.roles.body.fontSize), body: theme.roles.body.fontSize }, module: { name: m.module, variant: m.variant }, designReference: { source: '原创', principle: m.reason }, representation: m.variant, reason: m.reason, bindings: m.bindings });
+    if (rg) Object.assign(rg, { frameElementId: undefined, openGroup: true, padding: 0, typography: { title: Math.max(m.title, theme.roles.body.fontSize), body: theme.roles.body.fontSize, ...(m.sizes ? { allowedSizes: m.sizes } : {}) }, module: { name: m.module, variant: m.variant }, designReference: { source: '原创', principle: m.reason }, representation: m.variant, reason: m.reason, bindings: m.bindings });
   }
   plan.typographyRoles = theme.roles;
   Object.assign(plan.visualDecision, { pattern: '章节页', focus: { elementId: 'title', ...(focusWord ? { text: focusWord } : {}) }, layout: hasRight ? '左舱主色标题导语，右侧紧凑黄金比例议题卡片导览' : '旗舰圆角主舱居中呈现章节标题与导引句' });
@@ -2200,7 +2206,7 @@ async function layoutClosing({ page, plan, theme, measurer, deckTitle, pageNo, t
     const vz = plan.visualDecision.zones.find((v) => v.id === z);
     const rg = plan.regions.find((r) => r.zoneId === z);
     if (vz) vz.bounds = box;
-    if (rg) Object.assign(rg, { frameElementId: undefined, openGroup: true, padding: 0, typography: { title: Math.max(m.title, theme.roles.body.fontSize), body: theme.roles.body.fontSize }, module: { name: m.module, variant: m.variant }, designReference: { source: '原创', principle: m.reason }, representation: m.variant, reason: m.reason, bindings: m.bindings });
+    if (rg) Object.assign(rg, { frameElementId: undefined, openGroup: true, padding: 0, typography: { title: Math.max(m.title, theme.roles.body.fontSize), body: theme.roles.body.fontSize, ...(m.sizes ? { allowedSizes: m.sizes } : {}) }, module: { name: m.module, variant: m.variant }, designReference: { source: '原创', principle: m.reason }, representation: m.variant, reason: m.reason, bindings: m.bindings });
   }
   plan.typographyRoles = theme.roles;
   Object.assign(plan.visualDecision, { pattern: '收尾页', focus: { elementId: 'title', ...(focusWord ? { text: focusWord } : {}) }, layout: '与封面首尾呼应，汇总全场关键数字、行动承诺与汇报署名' });

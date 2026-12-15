@@ -39,7 +39,7 @@ export function answerBlock({ id, x, y, width, height, label, value, unit, note,
 export function comparePair({ id, x, y, width, height, before, after, note, theme, solidAfter = false }) {
   const p = theme.palette, r = colorRoles(p), arrow = width < 480 ? 44 : 64, sideW = Math.round((width - arrow) / 2), pad = width < 480 ? 18 : 26;
   const size = Math.min(fitSize(`${before.value}${before.unit ? ' ' + before.unit : ''}`, sideW - pad * 2, 64, 18), fitSize(`${after.value}${after.unit ? ' ' + after.unit : ''}`, sideW - pad * 2, 64, 18));
-  const valueH = Math.round(size * 1.3), noteH = note ? 40 : 0, need = pad * 2 + 28 + 8 + valueH;
+  const valueH = Math.ceil(size * 1.38), noteH = note ? 40 : 0, need = pad * 2 + 28 + 8 + valueH;
   const sideH = Math.max(need, (height || 0) - noteH), elements = [];
   const side = (k, s, sx, fillColor, ink) => {
     elements.push({ type: 'shape', id: `${id}-${k}`, ...(k === 'after' ? { component: 'comparePair' } : {}), bounds: [sx, y, sideW, sideH], style: { fill: fillColor, radius: theme.radius ?? 0 } });

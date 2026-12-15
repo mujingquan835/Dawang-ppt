@@ -407,7 +407,7 @@ export function colorRoles(p) {
 const centredValue = ({ id, x, y, width, value, unit, size, color, theme }) => {
   const unitSize = Math.max(16, Math.round(size * 0.38));
   const runs = [{ text: String(value), style: { fontSize: size, fontWeight: 900, color } }, ...(unit ? [{ text: ' ' + unit, style: { fontSize: unitSize, fontWeight: 400, color } }] : [])];
-  return textElement({ id, text: String(value) + (unit ? ' ' + unit : ''), runs, bounds: [x, y, width, Math.round(size * 1.25)], style: theme.font(size, { fontWeight: 900, color, textAlign: 'center', lineHeight: 1.15 }) });
+  return textElement({ id, text: String(value) + (unit ? ' ' + unit : ''), runs, bounds: [x, y, width, Math.ceil(size * 1.34)], style: theme.font(size, { fontWeight: 900, color, textAlign: 'center', lineHeight: 1.15 }) });
 };
 
 // KPI strip: one solid anchor block holds the summary figure (整体完成度, 年度合计), its peers follow on a tinted band
@@ -415,7 +415,7 @@ const centredValue = ({ id, x, y, width, value, unit, size, color, theme }) => {
 // Returns the column positions so content below can line up with each figure.
 export function kpiStrip({ id, x, y, width, anchor, items, theme, height = 150, anchorWidth, size = 56, anchorSize, labelSize = 18, labelLines = 1, color, labelPosition = 'below' }) {
   const p = theme.palette, r = colorRoles(p), aw = anchor ? anchorWidth || Math.round(width * 0.17) : 0, elements = [];
-  const n = items.length, colW = (width - aw) / n, valueH = Math.round(size * 1.25), labelH = Math.round(labelSize * 1.4 * labelLines);
+  const n = items.length, colW = (width - aw) / n, valueH = Math.ceil(size * 1.34), labelH = Math.round(labelSize * 1.4 * labelLines);
   elements.push({ type: 'shape', id: `${id}-band`, component: 'kpiStrip', bounds: [x + aw, y, width - aw, height], style: { fill: r.band } });
   if (anchor) {
     elements.push({ type: 'shape', id: `${id}-anchor`, bounds: [x, y, aw, height], style: { fill: r.primary, radius: theme.radius ? Math.min(theme.radius, 12) : 0 } });
@@ -449,7 +449,7 @@ export function kpiStrip({ id, x, y, width, anchor, items, theme, height = 150, 
 // highlightStyle 'solid' turns the highlighted tile into a solid primary block with white text (the one inverted
 // column among peers); 'bar' (default) keeps the accent bar and accent number.
 // tileHeight makes tiles taller than their content (the content stays centred), so a thin page can give its numbers more presence.
-export function metricTiles({ id, x, y, width, items, theme, size = 72, columns, gap = 24, highlight = 0, fill, icons = 'auto', highlightStyle = 'bar', tileHeight, growValue = false, iconCap = 180, figureSize }) {
+export function metricTiles({ id, x, y, width, items, theme, size = 72, columns, gap = 24, highlight = 0, fill, icons = 'auto', highlightStyle = 'bar', tileHeight, growValue = false, iconCap = 180, figureSize, insetX }) {
   const p = theme.palette, cols = columns || items.length, tileW = Math.floor((width - gap * (cols - 1)) / cols);
   const tileFill = fill || p.tile || (String(p.bg).toUpperCase() === '#FFFFFF' ? p.pale : '#FFFFFF');
   const labelSize = Math.max(17, Math.min(20, Math.round(size * 0.34))), labelH = Math.round(labelSize * 1.4), noteH = items.some((it) => it.note) ? labelH + 2 : 0, naturalOf = (s) => 24 + labelH + 8 + Math.round(s * 1.32) + noteH + 18, tileH = Math.max(naturalOf(figureSize || size), Math.round(tileHeight || 0)), elements = [];
@@ -477,8 +477,8 @@ export function metricTiles({ id, x, y, width, items, theme, size = 72, columns,
     const withIcon = name && everyIcon;
     const built = renderMetricCard({
       id, num: i + 1, cx: tx, cy: ty, cw: tileW, ch: tileH, it,
-      solid, isPartner, theme, p, r: roles,
-      forcedValSize: (tileW / Math.max(1, tileH) >= 1.65 && tileW >= 360 && !withIcon) ? null : valueSize,
+      solid, isPartner, theme, p, r: roles, insetX,
+      forcedValSize: !figureSize && (tileW / Math.max(1, tileH) >= 1.65 && tileW >= 360 && !withIcon) ? null : valueSize,
       forcedLabelSize: labelSize,
       iconInfo: withIcon ? { name, size: iconS } : null,
       accentBar: on && highlightStyle === 'bar',
@@ -493,8 +493,8 @@ export function metricTiles({ id, x, y, width, items, theme, size = 72, columns,
 // Adapts purely from the card's own (cw, ch) geometry — never hardcoded to a specific slide:
 //   - Wide horizontal card (cw / ch >= 1.65 & cw >= 360): Left Meta (Label + Target Pill) | Right Giant Figure
 //   - Square / compact card: Vertically stacked with figure scaled proportionally to fill the box cleanly
-function renderMetricCard({ id, num, cx, cy, cw, ch, it, solid, isPartner, theme, p, r, forcedValSize = null, forcedLabelSize = null, iconInfo = null, maxValCap = null, accentBar = false }) {
-  const pad = Math.min(28, Math.max(18, Math.round(cw * 0.055)));
+function renderMetricCard({ id, num, cx, cy, cw, ch, it, solid, isPartner, theme, p, r, forcedValSize = null, forcedLabelSize = null, iconInfo = null, maxValCap = null, accentBar = false, insetX }) {
+  const pad = insetX ?? Math.min(28, Math.max(18, Math.round(cw * 0.055)));
   const iw = cw - pad * 2;
   const fill = solid ? r.primary : (p.dark ? (p.surface || '#152238') : '#FFFFFF');
   const stroke = solid ? null : (isPartner ? (p.dark ? p.line : lighten(r.secondary, 0.35)) : (p.line || '#E2E6EE'));
@@ -551,7 +551,7 @@ function renderMetricCard({ id, num, cx, cy, cw, ch, it, solid, isPartner, theme
 
   // Check if Horizontal Split (Left Meta | Right Giant Figure) fits cleanly without collisions
   const aspect = cw / Math.max(1, ch);
-  const canSplit = !iconInfo && aspect >= 1.62 && cw >= 350 && ch >= 150 && !lead;
+  const canSplit = !it.delta && !iconInfo && aspect >= 1.62 && cw >= 350 && ch >= 150 && !lead;
   let useSplit = false;
   let splitLeftW = 0, splitRightW = 0, splitValSz = 0, splitLabelSz = 0;
   if (canSplit) {
@@ -562,10 +562,10 @@ function renderMetricCard({ id, num, cx, cy, cw, ch, it, solid, isPartner, theme
     splitRightW = iw - splitLeftW - 18;
     const hardCap = maxValCap || (solid ? 76 : 64);
     const maxByH = Math.min(hardCap, Math.round(innerH * (hasTrend ? 0.4 : (solid ? 0.52 : 0.44))));
-    splitValSz = forcedValSize ? Math.min(forcedValSize, maxByH) : maxByH;
+    splitValSz = forcedValSize ? Math.min(forcedValSize, Math.floor(innerH / 1.34), hasTrend ? maxByH : forcedValSize) : maxByH;
     while (splitValSz > 32 && figWidth(splitValSz) > splitRightW * 0.94) splitValSz -= 2;
     const labelLines = estimateLines(it.label || '', splitLabelSz, splitLeftW);
-    if (splitValSz >= 34 && labelLines <= 2 && splitRightW >= 150) useSplit = true;
+    if ((!forcedValSize || splitValSz === forcedValSize) && splitValSz >= 34 && labelLines <= 2 && splitRightW >= 150) useSplit = true;
   }
 
   let finalValSize = splitValSz;
@@ -593,7 +593,7 @@ function renderMetricCard({ id, num, cx, cy, cw, ch, it, solid, isPartner, theme
       renderDeltaBadge(cx + pad, leftTop + labelH + leftGap, splitLeftW);
     }
 
-    const valSz = splitValSz, unitSz = unitOf(valSz), valH = Math.round(valSz * 1.22);
+    const valSz = splitValSz, unitSz = unitOf(valSz), valH = Math.ceil(valSz * 1.34);
     const rx = cx + pad + splitLeftW + 18;
     const spkH = hasTrend ? Math.min(44, Math.max(28, Math.round(innerH * 0.28))) : 0;
     const rightGroupH = valH + (hasTrend ? 8 + spkH : 0);
@@ -622,7 +622,7 @@ function renderMetricCard({ id, num, cx, cy, cw, ch, it, solid, isPartner, theme
     let valSz = forcedValSize ? Math.min(forcedValSize, maxValCap || forcedValSize) : maxByH;
     while (valSz > 26 && figWidth(valSz) > textW * 0.92) valSz -= 2;
     finalValSize = valSz;
-    const unitSz = unitOf(valSz), valH = Math.round(valSz * 1.24);
+    const unitSz = unitOf(valSz), valH = Math.ceil(valSz * 1.34);
     let noteSz = solid ? 17 : 16;
     if (it.note) while (noteSz > 12 && Math.ceil(textWidth(it.note, noteSz) * 1.16) + 24 > textW) noteSz -= 1;
     const pillH = it.note ? Math.max(26, Math.round(noteSz * 1.55)) : 0;
@@ -929,7 +929,7 @@ export function labelBand({ id, x, y, width, label, text, theme, tone = 'primary
   const textStyle = theme.roleStyle('body', { fontWeight: judgment ? 600 : 400, color: judgment ? p.ink : (p.body || '#334155'), fontSize: bodySize, lineHeight: 1.42 });
   const badgeW = label ? Math.max(92, Math.min(220, Math.ceil(textWidth(label, badgeSz) * 1.15) + 32)) : 0;
   const badgeH = isCompact ? 30 : 34;
-  const vPad = isCompact ? 16 : 24;
+  const vPad = 32;
   const inlineRoom = label ? width - 24 - badgeW - 16 - 24 : width - 48;
   // Compact single-row inline layout when the band is wide and text fits in <= 2 lines beside the pill badge (sleek modern Callout).
   const canInline = Boolean(label) && width >= 880 && textHeight(text, bodySize, inlineRoom, 1.4) <= Math.ceil(bodySize * 1.4 * 2.1);

@@ -62,9 +62,11 @@ node <skill>/scripts/dawang.mjs ingest "<散图或文档目录>" --draft "<粗�
 node <skill>/scripts/dawang.mjs fast:build "<临时目录>/outline.json" "<输出.html>" --depth standard --preview "<临时目录>/preview.png"
 ```
 
-有独立原始大纲时，在 `fast:build` 命令追加 `--base "<原大纲.json>"`。保留原件，不能拿修改后的输入充当原稿。检查 `outlineLint.baseComparison` 和 `warnings`。普通变动须向用户说明并复核，已识别的锁稿违规会在写文件前停止，先纠正再构建，不能删掉参数绕过。缺少原大纲时说明“未核对原稿”。`--merge-from` 用于保留已有 HTML 的编辑状态，不能替代原大纲。预检仍需人工复核整页遗漏、表格对应关系、追踪与图表点值、图注。
+有独立原始大纲时，在 `fast:build` 命令追加 `--base "<原大纲.json>"`。保留原件，不能拿修改后的输入充当原稿。检查 `outlineLint.baseComparison` 和 `warnings`。普通变动须向用户说明并复核，已识别的锁稿违规会在写文件前停止，先纠正再构建，不能删掉参数绕过。缺少原大纲时说明“未核对原稿”。`--merge-from` 用于保留已有 HTML 的编辑状态，不能替代原大纲。原稿核对覆盖页序与遗漏、表格、折线和柱形数据、追踪项、图注及指标目标和比较。仍须人工复核数据来源、跨表关系、未覆盖的组件和语义。
 
-- **模式 D（局部增量返工 — 100% 保留人工精修与配色）**：
+- **模式 D（局部增量返工 — 保护未改页与人工精修）**：
+  使用原 HTML 副本并另存输出。明确列出目标页 ID，优先传入 `--only`。锁稿内容不可重写。目标页重建会替换语义内容，同版式可匹配元素恢复人工样式和定位，遇到锁位图表、绑定冲突先保留原稿。重开复核改动页、相邻页、配色、页码和手工内容，旧稿缺少标记时不保证完全恢复。
+
   当用户已在 HTML 工作台中手工微调过部分页面，要求“其余不变，只改第 3 页并在第 3 页后补一页”时，只需写出仅含目标修改页或新增页（新增页可设 `"after": "p3"`）的局部 `patch-outline.json`，加上 `--merge-from`（或配合 `--only p3,p_new`）：
   ```bash
   node <skill>/scripts/dawang.mjs fast:build "<临时目录>/patch-outline.json" "<输出.html>" --merge-from "<已有.html>" --preview "<临时目录>/preview.png"

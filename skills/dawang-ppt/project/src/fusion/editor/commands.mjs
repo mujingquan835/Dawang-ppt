@@ -39,6 +39,7 @@ function applyEditCommand(project, command) {
     return { ok: true, project: p, ...info };
   }
   if (command.type === "add-slide" || command.type === "duplicate-slide") {
+    if (copyLocked(p, {})) return {ok:false, conflicts:[{kind:"locked-copy",message:"原稿已锁定，不能新增页面"}]};
     const afterIdx = command.afterSlideId
       ? p.slides.findIndex((x) => x.slideId === command.afterSlideId)
       : p.slides.length - 1;
@@ -89,8 +90,9 @@ function applyEditCommand(project, command) {
   const beforeSlide = clone(s), beforeNodes = clone(p.contentPlan.nodes), beforeEdits = p.sources.userEdits.length;
   try {
     let chartRegion, reviewPlan;
-    if ((s.semanticPage?.lineChart || s.semanticPage?.barChart || s.semanticPage?.table || s.elements.some(e=>e.metricSlot)) && copyLocked(p,s) && ['text','text-runs'].includes(command.type))
-      throw Error('原稿已锁定，不能修改文案');
+    if (copyLocked(p,s) && ['text','text-runs','semantic','replace-slide-composition',
+      'add-element','add-elements','duplicate-element','delete-element','batch-delete','batch-duplicate'].includes(command.type))
+      throw Error('原稿已锁定，不能修改文案或增删内容');
     if (['batch-geometry','geometry'].includes(command.type) && s.semanticPage?.lineChart) {
       command = clone(command);
       guardChartGeometry(p, s, command);
@@ -128,7 +130,7 @@ function applyEditCommand(project, command) {
       for (const u of updates) {
         if (!boundsValid(u.bounds)) continue;
         const base = s.elements.find((x) => x.id === u.elementId);
-        if (base) base.bounds = clone(u.bounds);
+        if (base) { base.bounds = clone(u.bounds); base.manualBounds = true; }
       }
     } else if (command.type === "batch-duplicate") {
       const ids = Array.isArray(command.elementIds) ? command.elementIds : [];
@@ -372,6 +374,7 @@ function applyEditCommand(project, command) {
         if (e.relationshipId) throw new Error("连接线位置由端点决定；请移动节点或整个关系组，避免连接脱离");
         if (!boundsValid(command.bounds)) throw new Error("Invalid element bounds");
         target.bounds = clone(command.bounds);
+        target.manualBounds = true;
       } else if (command.type === "style") {
         target.style = { ...target.style || e.style, ...command.style };
         target.manualStyle = { ...target.manualStyle, ...command.style };

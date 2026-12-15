@@ -5,7 +5,7 @@ import { REPORT_ROLES, actionPanel, createTheme, labelBand } from '../../skills/
 const theme = createTheme({ palette: { accent: '#23338B' }, roles: REPORT_ROLES });
 
 test('the report scale keeps each level at least one step above the next', () => {
-  assert.equal(theme.roles.body.fontSize, 20);
+  assert.equal(theme.roles.body.fontSize, 21);
   assert(theme.roles.stepTitle.fontSize > theme.roles.stepDetail.fontSize);
   assert(theme.roles.sectionTitle.fontSize > theme.roles.stepTitle.fontSize);
 });
@@ -16,7 +16,7 @@ test('a label band grows with its sentence, and the warm tone differs from the p
   assert(long.height > one.height);
   const warm = labelBand({ ...base, text: '一句话', tone: 'judgment' });
   assert.notEqual(warm.elements[0].style.fill, one.elements[0].style.fill);
-  assert.deepEqual(one.elements.map((e) => e.id), ['b-bar', 'b-mark', 'b-label', 'b-text']);
+  assert.deepEqual(one.elements.map((e) => e.id), ['b-bar', 'b-mark', 'b-badge', 'b-label', 'b-text']);
   assert(one.elements.at(-1).bounds[1] + one.elements.at(-1).bounds[3] <= one.height);
 });
 

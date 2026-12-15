@@ -56,7 +56,7 @@ try {
 
   // Each region's zone is exactly its panel, and the panel is exactly as tall as its content.
   zone('metrics', metricsBox); zone('flow-1', flowBox); zone('table', tableBox);
-  design('metrics', 'metrics-panel', { typography: { title: 52, body: 20 }, module: { name: 'metricTiles', variant: 'two-results' }, designReference: { source: '原创', principle: '结果数字先读' }, representation: 'metric-tiles', reason: '先给管理层看结果', bindings: [{ ref: 'p1:data-1', elementIds: ['m-value-1'] }, { ref: 'p1:data-2', elementIds: ['m-value-2'] }] });
+  design('metrics', 'metrics-panel', { typography: { title: 52, body: 20, allowedSizes: [18] }, module: { name: 'metricTiles', variant: 'two-results' }, designReference: { source: '原创', principle: '结果数字先读' }, representation: 'metric-tiles', reason: '先给管理层看结果', bindings: [{ ref: 'p1:data-1', elementIds: ['m-value-1'] }, { ref: 'p1:data-2', elementIds: ['m-value-2'] }] });
   design('flow-1', 'flow-panel', { typography: { title: 24, body: 20 }, module: { name: 'capacityFlow', variant: 'three-steps' }, designReference: { source: '原创', principle: '箭头表达先后' }, representation: 'sequence-flow', reason: '解释结果从哪里来', bindings: [...flow.bindings, ...flowEdgeBindings('f', 'p1:flow-1', stepIds)] });
   design('table', 'table-panel', { typography: { title: 26, body: 26 }, module: { name: 'capacityTable', variant: 'two-lines' }, designReference: { source: '原创', principle: '重点行高亮' }, representation: 'classification-table', reason: '说明业务线分工', bindings: table.bindings });
 

@@ -992,6 +992,7 @@ function mountInspector(panel, selection, api, chart = null) {
     const minus = document.createElement("button");
     minus.type = "button";
     minus.textContent = "−";
+    minus.setAttribute("aria-label", "减小字号");
     minus.onclick = () => textStyle({ fontSize: Math.max(8, effectiveSize - 2) });
     const sizeInp = document.createElement("input");
     sizeInp.type = "number";
@@ -1015,6 +1016,7 @@ function mountInspector(panel, selection, api, chart = null) {
     const plus = document.createElement("button");
     plus.type = "button";
     plus.textContent = "+";
+    plus.setAttribute("aria-label", "增大字号");
     plus.onclick = () => textStyle({ fontSize: Math.min(260, effectiveSize + 2) });
     stepper.append(minus, sizeInp, plus);
     sizeWrap.append(stepper);
