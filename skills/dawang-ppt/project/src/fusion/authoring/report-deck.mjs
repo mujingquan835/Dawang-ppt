@@ -102,6 +102,23 @@ function pairSoloFigure(page, rows, tightGroup = false) {
   return pairIn(rows).map((r) => (r?.left && solo ? { ...r, left: pairIn(r.left) } : r));
 }
 
+// A deliberate comparison of two reading orders. No automatic choice on old pages.
+export function evidenceRows(page, zones) {
+  if (!page.evidenceLayout) return;
+  const { lead, context } = page.evidenceLayout;
+  const statements = asList(page.statements);
+  const ending = statements.filter(st => st.id !== context).map(st => st.id);
+  const expected = ['metrics','table','photos',context,...ending];
+  if (!['column','band'].includes(lead) || !context || !statements.some(st=>st.id===context) ||
+      asList(page.photos).length !== 1 || !page.photos[0]?.caption?.trim() || expected.length !== zones.length ||
+      new Set(expected).size !== zones.length || !expected.every(id=>zones.includes(id))) {
+    throw new Error('evidenceLayout 需要明确的指标、表格、单图与说明引用，请核对所有区域');
+  }
+  return lead === 'column'
+    ? [{left:['metrics','table'],right:'photos',above:context},...ending]
+    : ['metrics',{left:[context,'table'],right:'photos'},...ending];
+}
+
 export function defaultLayout(page, zoneIds) {
   const { has, tops, bottoms, core, flows, order } = pageParts(page, zoneIds), pairs = [];
   const photos = asList(page.photos);
@@ -629,7 +646,7 @@ function pageWriter({ page, zones, theme, measurer }) {
     const goals = page.data.filter((d) => d.target != null).length, bindings = page.data.map((d, i) => ({ ref: `${pid}:data-${i + 1}`, elementIds: [`m-value-${i + 1}`, ...(goals > 1 && d.target != null ? [`m-note-${i + 1}`] : [])] }));
     return { height, width: w, elements: [panel('metrics-panel', [x, y, w, height]), ...elements], frame: 'metrics-panel', module: 'metricTiles', variant: `${n}-results-hero`, title: big, sizes: sizesOf(elements, bindings.flatMap((b) => b.elementIds)), reason: '数字组排成整行长条，数字统一放大，最重要的数字占最宽的深色色块', bindings };
   };
-  async function render(z, { x, y, w, h, stretch = 0, rowNatural, across = false, hero = false, bento = false }) {
+  async function render(z, { x, y, w, h, stretch = 0, rowNatural, across = false, hero = false, bento = false, sharedWidth = false }) {
     const st = statement(z);
     if (st?.asMetric) {
       const sid = `st-${z}`, t = tiles(sid, x, y, w, [{ label: st.label, value: st.text }], h, stretch);
@@ -690,7 +707,7 @@ function pageWriter({ page, zones, theme, measurer }) {
       if (fit && hero) { const made = await heroRow(items, fit, x, y, w, h); if (made) return made; }
       if (fit) {
         const spanFull = w >= W - 1;
-        const useW = spanFull ? w : fit.width;
+        const useW = spanFull || sharedWidth ? w : fit.width;
         if (spanFull && goals.length > 1 && fit.tight) fit.size = Math.min(100, Math.round(metricSize * 1.5));
         const common = { id: 'm', x: x + 16, width: useW - 32, size: metricSize, figureSize: fit.size, columns: items.length, gap: 12, highlight: metricFocus(page.data), highlightStyle: 'solid', fill: surf, theme: solidTheme, items, iconCap: fit.icons || (spanFull && items.length === 2) ? 68 : 0 };
         await settleFigures('metrics', common);
@@ -1145,15 +1162,17 @@ function pageWriter({ page, zones, theme, measurer }) {
         col.forEach((ph, ri) => {
           const id = `ph${ph.index + 1}`;
           const capH = capHeightOf(ph);
+          const capBox = roles.caption.fontSize >= 20 ? 29 : 26;
           const cellH = ri === col.length - 1 ? Math.max(52, y + H - cy - capH) : baseCellH;
+          const capY = cy + cellH + Math.min(5, CAP - capBox);
           if (isContainPhoto(ph)) {
             const framed = framedContainPhoto({ id, ph, bounds: [cx, cy, cw, cellH], theme });
             elements.push(...framed.elements);
-            if (capH) elements.push(text(`${id}-cap`, ph.caption, [framed.cardBounds[0], cy + cellH + 5, framed.cardBounds[2], 26], theme.roleStyle('caption', { lineHeight: 1.25, textAlign: framed.cardBounds[0] > cx + 8 ? 'center' : 'left' })));
+            if (capH) elements.push(text(`${id}-cap`, ph.caption, [framed.cardBounds[0], capY, framed.cardBounds[2], capBox], theme.roleStyle('caption', { lineHeight: 1.25, textAlign: framed.cardBounds[0] > cx + 8 ? 'center' : 'left' })));
             bindings.push({ ref: `${pid}:photo-${ph.index + 1}`, elementIds: [framed.imageId] });
           } else {
             const g = ph.crop ? { elements: [imageElement({ id: `${id}-img-1`, src: ph.src, bounds: [cx, cy, cw, cellH], fit: 'cover', crop: fitCrop(ph.crop, imageSize(ph.src), cw / cellH, ph.focal), naturalSize: [imageSize(ph.src).width, imageSize(ph.src).height], style: { radius: theme.radius ?? 0 }, ...(ph.caption ? { alt: ph.caption } : {}) })] } : photoGroup({ id, x: cx, y: cy, width: cw, height: cellH, theme, images: [{ src: ph.src, alt: ph.caption || '', ...(ph.focal ? { focal: ph.focal } : {}) }] });
-            elements.push(...g.elements); if (capH) elements.push(text(`${id}-cap`, ph.caption, [cx, cy + cellH + 5, cw, 26], theme.roleStyle('caption', { lineHeight: 1.25 })));
+            elements.push(...g.elements); if (capH) elements.push(text(`${id}-cap`, ph.caption, [cx, capY, cw, capBox], theme.roleStyle('caption', { lineHeight: 1.25 })));
             bindings.push({ ref: `${pid}:photo-${ph.index + 1}`, elementIds: g.elements.filter((e) => e.type === 'image').map((e) => e.id) });
           }
           cy += cellH + capH + PHOTO_GAP;
@@ -1180,7 +1199,7 @@ async function layoutPage({ page, plan, theme, measurer, layout, pageNo, total, 
     if (JSON.stringify(pairSoloFigure(page, [...base], Boolean(t && W - GAP - t >= sentenceRoom))) === JSON.stringify(base)) page.figureForm = 'strip';
   }
   const tightWidth = layout ? null : tightFiguresWidth(W);
-  const rows = pairSoloFigure(page, [...(layout || defaultLayout(page, zoneIds))], Boolean(tightWidth && W - GAP - tightWidth >= sentenceRoom)), placed = new Set(rows.flatMap((r) => (typeof r === 'string' ? [r] : Array.isArray(r) ? r : [...r.left.flat(), r.right])));
+  const rows = pairSoloFigure(page, [...(layout || defaultLayout(page, zoneIds))], Boolean(tightWidth && W - GAP - tightWidth >= sentenceRoom)), placed = new Set(rows.flatMap((r) => (typeof r === 'string' ? [r] : Array.isArray(r) ? r : [...r.left.flat(), r.right, ...(r.above ? [r.above] : [])])));
   const missing = zoneIds.filter((z) => !placed.has(z));
   if (missing.length) throw new Error(`report-deck: ${page.id} layout leaves out ${missing.join(', ')}`);
   // Measure header first so overlong titles adapt cleanly to 2 lines and push pageTop down instead of failing.
@@ -1271,7 +1290,7 @@ async function layoutPage({ page, plan, theme, measurer, layout, pageNo, total, 
   // The split is final before anything is placed: modules keep their own height beside photos and the photos narrow to
   // the column instead, and that narrowing is applied here once, not later in place(), where bands would miss it.
   const sideRow = measuredRows.findIndex((r) => r.photo && !r.across), split = sideRow >= 0 ? splitFor(Math.max(minPhotoH, avail - sumOthers())) : null;
-  if (split) {
+  if (split && !rows[sideRow].above) {
     const left = rows[sideRow].left, cols = photoColumns(page.photos);
     let natural = baseGap * (left.length - 1); for (const z of left) natural += (await stackItem(z, { x: L, y: pageTop, w: split.leftW })).height;
     const narrowed = Math.round(Math.max(W * 0.3, Math.min(W * 0.52, naturalPhotoWidth(cols, natural))));
@@ -1350,6 +1369,40 @@ async function layoutPage({ page, plan, theme, measurer, layout, pageNo, total, 
       } else {
         if (curPhotoRowH < minPhotoH) throw new PageOverflow(`${page.id} 图文区只剩 ${curPhotoRowH}px`);
         const cols = photoColumns(page.photos), gaps = baseGap * (row.left.length - 1), stack = async (width) => { const out = []; for (const z of row.left) out.push(await stackItem(z, { x: L, y, w: width })); return out; }, heightOf = (ms) => ms.reduce((a, m) => a + m.height, 0) + gaps;
+        if (row.above) {
+          // Reserve the measured explanation first. Use the photograph's aspect
+          // ratio to find the widest column that fits without clipping the caption.
+          let rightW = Math.min(split.rightW, Math.max(Math.round(W * 0.30), imageSize(page.photos[0].src).width));
+          const room = async w => curPhotoRowH - baseGap - (await render(row.above, {x:L,y,w})).height;
+          for (let n = 0; n < 5; n++) {
+            const limit = Math.floor(naturalPhotoWidth(cols, await room(rightW)));
+            if (limit >= rightW) break;
+            rightW = limit;
+          }
+          if (rightW < W * 0.24) throw new PageOverflow('说明与照片无法同栏');
+          const leftW = W - rightW - 28;
+          const textX = mirror ? L + rightW + 28 : L, photoX = mirror ? L : L + leftW + 28;
+          const note = await render(row.above, {x:photoX,y,w:rightW});
+          const photoY = y + note.height + baseGap;
+          const photoH = Math.min(naturalPhotoHeight(cols,rightW),curPhotoRowH - (photoY-y));
+          const usedH = photoY - y + photoH;
+          const probe = await stack(leftW), extra = usedH - heightOf(probe);
+          if (photoH < minPhotoH || extra < 0) throw new PageOverflow('双栏内容超出可用高度');
+          let top = y;
+          for (const [index,z] of row.left.entries()) {
+            const h = index === row.left.length-1 ? y + usedH - top
+              : probe[index].height + Math.floor(extra * probe[index].height / heightOf(probe));
+            const m = await render(z,{x:textX,y:top,w:leftW,h,sharedWidth:true});
+            placeModule(m,z,[textX,top,leftW,m.height]);
+            top += m.height + baseGap;
+          }
+          placeModule(note,row.above,[photoX,y,rightW,note.height]);
+          const photo = await render(row.right,{x:photoX,y:photoY,w:rightW,h:photoH});
+          placeModule(photo,row.right,[photoX,photoY,rightW,photoH]);
+          y += usedH + gap;
+          naturalUsed += usedH;
+          continue;
+        }
         // The split was settled before placing (see settleSplit), so bands elsewhere on the page share its divider.
         const { leftW, rightW } = split, probe = await stack(leftW), natural = heightOf(probe);
         if (natural > curPhotoRowH) throw new PageOverflow(`${page.id} 左栏超出 ${natural - curPhotoRowH}px`);
@@ -1474,7 +1527,7 @@ async function layoutPage({ page, plan, theme, measurer, layout, pageNo, total, 
   const basis = page.keyLine.from || `第 ${pageNo} 页标题`;
   if (page.keyLine.source === 'quoted') plan.keyLine.from = basis; else plan.keyLine.support = [basis];
   const firstStack = (rows.find((r) => r.left)?.left || rows.filter((r) => typeof r === 'string' && r !== 'photos' && !centred.has(r))).map((z) => (Array.isArray(z) ? z[0] : z));
-  Object.assign(plan.visualDecision, { pattern: `free：${rows.map((r) => (typeof r === 'string' ? r : Array.isArray(r) ? r.join('+') : `[${r.left.join('>')}|${r.right}]`)).join(' / ')}`, focus: { elementId: 'title', text: focus }, layout: '模块按阅读顺序排列，同行等高，整体对齐页边' });
+  Object.assign(plan.visualDecision, { pattern: `free：${rows.map((r) => (typeof r === 'string' ? r : Array.isArray(r) ? r.join('+') : `[${r.left.join('>')}|${[r.above,r.right].filter(Boolean).join('>')}]`)).join(' / ')}`, focus: { elementId: 'title', text: focus }, layout: '模块按阅读顺序排列，同行等高，整体对齐页边' });
   plan.composition = firstStack.length > 1 ? { alignments: [{ edge: 'left', zones: firstStack }], gaps: firstStack.slice(1).map((to, i) => ({ axis: 'vertical', from: firstStack[i], to, min: 12 })) } : { alignments: [], gaps: [] };
   const images = elements.filter((e) => e.type === 'image'), photoArea = images.reduce((a, e) => a + e.bounds[2] * e.bounds[3], 0);
   // How far the most enlarged photo is blown up past its own pixels (1 = shown at its size or smaller).
@@ -2353,36 +2406,48 @@ export async function composeReportDeck({ outline, deck, palette = 'blue-gold', 
     if (page.role === 'cover') { const made = await layoutCover({ page, plan, theme: dense, measurer, deckTitle: outline.title }); slides.push(made.slide); anchors[plan.slideId] = made.modules; scales[plan.slideId] = 'cover'; continue; }
     if (page.role === 'section') { const curSecNo = deckContext?.sectionNo || (sectionCount + 1); sectionCount++; const made = await layoutSection({ page, plan, theme: dense, measurer, sectionNo: curSecNo, pageNo: thisPage, total: numbered, footer }); slides.push(made.slide); anchors[plan.slideId] = made.modules; scales[plan.slideId] = 'section'; continue; }
     if (page.role === 'closing') { const made = await layoutClosing({ page, plan, theme: dense, measurer, deckTitle: outline.title, pageNo: thisPage, total: numbered, footer }); slides.push(made.slide); anchors[plan.slideId] = made.modules; scales[plan.slideId] = 'closing'; continue; }
-    let chosen = layouts[plan.slideId];
+    const evidence = layouts[plan.slideId] ? undefined : evidenceRows(page, plan.visualDecision.zones.map(z => z.id));
+    const requested = layouts[plan.slideId] ?? evidence;
+    if (evidence && page.evidenceLayout.lead === 'column' && !page.figureStyle) page.figureForm = 'tiles';
+    let chosen = requested;
     let mirror = false;
     const attempt = (theme) => layoutPage({ page, plan, theme, measurer, layout: chosen, pageNo: thisPage, total: numbered, footer, header, mirror });
     let out, initialScale = 'dense';
-    try { out = await attempt(dense); } catch (error) {
+    // A photo can occupy the spare space even when the text is small. Try the
+    // projection sizes before the ordinary fill-based selection for this pair.
+    if (evidence) {
+      const roles = {...REPORT_ROLES_HERO, tableHeader:{fontSize:20,fontWeight:600}, caption:{fontSize:20,fontWeight:400}};
+      try {
+        out = await attempt(createTheme({palette:resolved,roles,...fontOpts}));
+        initialScale = 'projection';
+      } catch (error) { if (!cannotFit(error)) throw error; }
+    }
+    try { out ??= await attempt(dense); } catch (error) {
       if (!cannotFit(error)) throw error;
       const zoneIds = plan.visualDecision.zones.map((z) => z.id), options = chosen ? [] : layoutCandidates(page, zoneIds);
       let last = error;
       for (const option of options) { chosen = option; try { out = await attempt(dense); break; } catch (e) { if (!cannotFit(e)) throw e; last = e; out = undefined; } }
       // A strip or cards can be taller than the tiles or list they replace; when no arrangement fits, the page goes back.
       if (!out && ((page.figureForm === 'strip' && !page.figureStyle) || (page.itemForm === 'cards' && !page.itemStyle))) {
-        if (!page.figureStyle) page.figureForm = 'tiles'; if (!page.itemStyle) page.itemForm = 'list'; chosen = layouts[plan.slideId];
+        if (!page.figureStyle) page.figureForm = 'tiles'; if (!page.itemStyle) page.itemForm = 'list'; chosen = requested;
         for (const option of [chosen, ...options]) { chosen = option; try { out = await attempt(dense); break; } catch (e) { if (!cannotFit(e)) throw e; last = e; out = undefined; } }
       }
       // Fallback compact tier absorbs mild-to-moderate high-density pages without dropping content or splitting slides.
       if (!out) {
         if (!page.figureStyle) page.figureForm = 'tiles';
         if (!page.itemStyle) page.itemForm = 'list';
-        chosen = layouts[plan.slideId];
+        chosen = requested;
         for (const option of [chosen, ...options]) {
           chosen = option;
           try { out = await attempt(compact); initialScale = 'compact'; break; } catch (e) { if (!cannotFit(e)) throw e; last = e; out = undefined; }
         }
       }
       if (!out) throw new Error(`report-deck: 内容放不下（${last.message}${options.length ? `，已试 ${options.length + 1} 种排法` : '，手写的 layouts 排不下：去掉它让组版器自动排，或换一种排法'}），拆页或减少模块`);
-      if (chosen !== layouts[plan.slideId]) rearranged.push({ page: plan.slideId, layout: chosen, ...(initialScale === 'compact' ? { reason: 'compact' } : {}) });
+      if (chosen !== requested) rearranged.push({ page: plan.slideId, layout: chosen, ...(initialScale === 'compact' ? { reason: 'compact' } : {}) });
     }
     // The page takes the largest type size its content fits, one step at a time; compact fallback pages stay compact.
     const scaleUp = async (first, startScale = 'dense') => {
-      if (startScale === 'compact') return { out: first, scale: 'compact' };
+      if (startScale !== 'dense') return { out: first, scale: startScale };
       let current = first, scale = 'dense';
       for (const [name, below] of [['comfy', SCALE_UP_BELOW], ['roomy', SCALE_UP_BELOW], ['large', SCALE_UP_BELOW], ['hero', 0.62]]) {
         if (current.fill >= below) break;
@@ -2396,7 +2461,7 @@ export async function composeReportDeck({ outline, deck, palette = 'blue-gold', 
     let best = { ...(await scaleUp(out, initialScale)), layout: chosen };
     // Fitting is not enough: a page that fits with room to spare tries the nearest other arrangements and stops at the
     // first that fills the body. Natural height is compared, so stretched blocks do not count as content.
-    if (!layouts[plan.slideId] && best.scale !== 'compact' && best.out.fill < FILL_TARGET) {
+    if (!requested && best.scale !== 'compact' && best.out.fill < FILL_TARGET) {
       const zoneIds = plan.visualDecision.zones.map((z) => z.id), base = chosen;
       for (const option of layoutCandidates(page, zoneIds, MAX_ALTERNATIVES)) {
         chosen = option;
@@ -2413,7 +2478,7 @@ export async function composeReportDeck({ outline, deck, palette = 'blue-gold', 
     }
     // A page whose structure repeats the page before it tries the other arrangements and takes the first that changes
     // the structure without leaving the page noticeably emptier (within VARY_FILL_LOSS) or loose.
-    if (!layouts[plan.slideId] && best.scale !== 'compact' && lastShape && layoutSignature(best.out.rows) === lastShape) {
+    if (!requested && best.scale !== 'compact' && lastShape && layoutSignature(best.out.rows) === lastShape) {
       const zoneIds = plan.visualDecision.zones.map((z) => z.id), base = best;
       // Mirroring a text-and-photo page (photos on the left) changes the structure and keeps every size; it is tried first.
       const tries = [...(best.out.rows.some((r) => r && r.left) ? [{ layout: base.layout, mirror: true }] : []), ...layoutCandidates(page, zoneIds, MAX_ALTERNATIVES).map((option) => ({ layout: option, mirror: false }))];

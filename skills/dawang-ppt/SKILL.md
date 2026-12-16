@@ -47,6 +47,8 @@ node <skill>/scripts/dawang.mjs ingest "<散图或文档目录>" --draft "<粗�
 
 完整大纲带 --depth standard 和 --preview 时，未指定 highlight 的可改指标组按上述唯一引用设重点。查 review.visualIntent 的 actual 和 status。unchecked 缺意图，manual 需目检，conflict 保留诊断并停止交付。matched 只说明支持的实色卡或图点对应且引用文字可找到，仍须查 renderIssues 和实图。遮标题看第一眼，再核对图注、表行归属、限定和照片裁切。若有误读风险，允许重构时调整大纲和 order 后重渲染，留下前后图与取舍理由。
 
+**单图活动页的构图对照**　材料同时包含指标、表格、带图注的单张照片与有独立 id 的说明时，可在重构副本的正文页加 `"evidenceLayout":{"lead":"column","context":"scope"}`。context 引用 statements 中的实际说明 id，其余句子按数组顺序放在底部。column 让指标与表格共用左栏，说明和照片共用右栏。band 让指标通栏，说明与表格在下方并排于照片左侧。按听众追问选择，保留照片和必要限定。对照时只改 lead，核对实际字宽、裁切、共边和第一眼重点。不适用、已锁定或有人工布局时沿用原路径。
+
 写出 `<临时目录>/outline.json`（严格参照下方**完整字段速查**，图片与表格可直接写 `"IMG-01"`、`"TBL-01"` 短 ID，**禁止在 `outline.json` 里强行锁死 `layouts` 或在正文里写“左三右二/放几个圆环”等几何版式词**）：
 
 - **模式 A（用户要求“先写大纲 / 先看框架”时）**：
