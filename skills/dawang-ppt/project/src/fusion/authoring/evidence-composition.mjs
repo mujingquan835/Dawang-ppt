@@ -21,13 +21,24 @@ function separation([x,y,w,h],[a,b,c,d]) {
   return Math.hypot(Math.max(0,a-x-w,x-a-c),Math.max(0,b-y-h,y-b-d));
 }
 
+// Compare the entire neighbouring stack with the image including its caption.
+function edgeMismatch({photos, ...rest}) {
+  if (!photos) return 0;
+  const [x,y,w,h] = photos;
+  const side = Object.values(rest).filter(([a,b,c,d]) =>
+    (a+c <= x || a >= x+w) && b < y+h && b+d > y);
+  if (!side.length) return 0;
+  return Math.max(Math.abs(y-Math.min(...side.map(r=>r[1]))),
+    Math.abs(y+h-Math.max(...side.map(r=>r[1]+r[3]))));
+}
+
 export function measureEvidence(out, brief) {
   const {boxes,fill,blank,maxUpscale} = out;
   const area = r => r[2]*r[3];
   const main = boxes[brief.primary];
   const gap = Math.max(0,...brief.related.map(([a,b])=>separation(boxes[a],boxes[b])));
   const values = out.slide.elements.filter(e=>/^m-value-/.test(e.id));
-  return {boxes,fill,blank,maxUpscale,gap,top:main[1],width:main[2],
+  return {edgeMismatch:edgeMismatch(boxes),boxes,fill,blank,maxUpscale,gap,top:main[1],width:main[2],
     metricArea:area(boxes.metrics),valueSize:Math.max(0,...values.map(e=>e.style?.fontSize || 0)),
     photoCoverage:boxes.photos ? out.photoArea/area(boxes.photos) : 1,
     photoArea:out.photoArea || 0};
@@ -40,7 +51,8 @@ export function compareEvidence(a,b,brief) {
     // Avoid a narrow image stranded in a full-width slot.
     Number(m.photoCoverage < 0.4), Math.ceil(Math.max(0,m.maxUpscale-1)),
     ...(brief.primary !== 'metrics' ? [Math.floor(m.top/48),-m.width] : []),
-    ...(brief.metrics === 'decisive' ? [Math.floor(m.top/48),-m.valueSize,-m.metricArea] : []),
+    Math.floor(m.edgeMismatch/16),
+    ...(brief.metrics === 'decisive' ? [Math.floor(m.top/48),-m.width] : []),
     Math.floor(m.gap/48),
     Math.floor(Math.max(0,m.blank)/.15),
     ...(brief.metrics === 'decisive' ? [] :

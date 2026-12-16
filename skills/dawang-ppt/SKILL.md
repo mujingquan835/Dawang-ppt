@@ -51,6 +51,8 @@ node <skill>/scripts/dawang.mjs ingest "<散图或文档目录>" --draft "<粗�
 
 在上方 visualIntent 内可增加 composition。primary 填最值得先定位的现有区域 id，如 metrics、table 或真实说明 id。metrics 用 context（辅助核对）、compare（并列比较）或 decisive（数字直接决定结论）。related 为需要就近核实的区域 id 对数组，reason 写清证据价值与取舍。例 `"composition":{"primary":"table","metrics":"context","related":[["metrics","scope"]],"reason":"按明细核对差异，登记量只解释范围"}`。scope 必须在当前页存在。metric 仍引用数字组内应先读的一项，与整页主区域分开。先读材料再写，不照抄示例。保留照片图注和必要限定。没有可靠依据就不要填写。
 
+复核左右并排的内容时，把图片和图注视为一组，与相邻整栏比较上下边界。普通数量保持克制，核心数字先用位置、底色和字重区分，避免整组放大或把卡片拉高填空。缩图看主次，原尺寸核对取景、图注、表格和说明是否仍可读。
+
 新稿走 fast:build --depth standard --preview，不预选 order、layouts、figureStyle 或 evidenceLayout。当前支持普通指标与说明、表格、零或一张照片的组合。多图、目标进度、锁定、显式强调、基线合并等保留原流程。查 compose.compositions 中 trials、winner（从零起）与实际截图。缺记录、manual 或 winner 为 -1 时不宣称自动选择成功。review.visualIntent 还可观察唯一浅色底、数字尺寸和卡片边界，两个浅色卡片需目检。matched 不代表整页合格。先保存首次 HTML、输入、日志与截图，再遮标题核对重点，恢复标题后复查表格口径、图注与限定。确有误读才调整意图并另存重渲染，区分程序组版、AI 看图调整和手工编辑。
 
 **仅在明确指定构图时做单图活动页对照**　材料同时包含指标、表格、带图注的单张照片与有独立 id 的说明时，可在重构副本的正文页加 `"evidenceLayout":{"lead":"column","context":"scope"}`。context 引用 statements 中的实际说明 id，其余句子按数组顺序放在底部。column 让指标与表格共用左栏，说明和照片共用右栏。band 让指标通栏，说明与表格在下方并排于照片左侧。按听众追问选择，保留照片和必要限定。对照时只改 lead，核对实际字宽、裁切、共边和第一眼重点。不适用、已锁定或有人工布局时沿用原路径。

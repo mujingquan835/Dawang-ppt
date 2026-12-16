@@ -707,8 +707,9 @@ function pageWriter({ page, zones, theme, measurer }) {
       // Use the current theme's type scale. Reserve growth for comparisons or
       // decision evidence; measuredSize still fits long amounts and labels.
       if (fit && page.evidenceWeight === 'context') fit.size = baseSize('metrics');
+      if (fit && page.evidenceWeight === 'compare') fit.size = Math.min(fit.size, Math.round(baseSize('metrics') * 1.05));
       if (fit && page.evidenceWeight === 'decisive') {
-        fit.size = Math.round(baseSize('metrics') * 1.5);
+        fit.size = Math.round(baseSize('metrics') * 1.1);
         fit.width = w;
       }
       if (page.figureForm === 'strip' && !goals.length) { const made = w >= W - 1 ? await stripRow(fit, x, y, w, h) : await stripColumn(fit, x, y, w, h); if (made) return made; }
@@ -1314,7 +1315,11 @@ async function layoutPage({ page, plan, theme, measurer, layout, pageNo, total, 
   if (split && !rows[sideRow].above) {
     const left = rows[sideRow].left, cols = photoColumns(page.photos);
     let natural = baseGap * (left.length - 1); for (const z of left) natural += (await stackItem(z, { x: L, y: pageTop, w: split.leftW })).height;
-    const narrowed = Math.round(Math.max(W * 0.3, Math.min(W * 0.52, naturalPhotoWidth(cols, natural))));
+    // Relax the usual photo minimum only if it would leave the stack floating.
+    const floating = page.evidenceWeight && naturalPhotoHeight(cols, W * 0.3) - natural > 120;
+    const captionW = floating ? textWidth(page.photos[0].caption || '', theme.roles.caption.fontSize) + 32 : 0;
+    const minShare = floating ? Math.min(0.3, Math.max(0.19, captionW / W)) : 0.3;
+    const narrowed = Math.round(Math.max(W * minShare, Math.min(W * 0.52, naturalPhotoWidth(cols, natural))));
     if (natural < Math.min(avail - sumOthers(), naturalPhotoHeight(cols, split.rightW)) && narrowed < split.rightW) { split.rightW = narrowed; split.leftW = W - narrowed - 28; }
   }
   if (split) for (const [i, row] of rows.entries()) {
@@ -1347,6 +1352,7 @@ async function layoutPage({ page, plan, theme, measurer, layout, pageNo, total, 
     if (typeof row === 'string') {
       if (isStatementZone(row)) return 0;
       if (row === 'metrics' && !layout && heroFor(row, W)) return 0;
+      if (row === 'metrics' && page.evidenceWeight) return 0;
       if (row === 'metrics') return Math.min(34, Math.round(naturalH * 0.18));
       if (row === 'items' || row === 'specCard' || row === 'quotes') return Math.min(58, Math.round(naturalH * 0.26));
       return Math.min(128, Math.round(naturalH * 0.36));

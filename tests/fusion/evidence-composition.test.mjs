@@ -62,5 +62,9 @@ test('fast:build 无图同文仅变证据权重，实测数字层级不同且保
    assert.equal(report.review.visualIntent[0].status,'matched');
    return report.review.visualIntent[0].actual.cards[0].fontSize;
  };
- assert.ok(build('decisive')>build('context'));
+ const base=build('context'), key=build('decisive'); assert.ok(key>base && key<=Math.ceil(base*1.12));
+});
+test('同一张照片旁，优先上下齐边的说明和指标组合',()=>{
+ const sample=y=>measureEvidence({boxes:{metrics:[0,y,600,190],note:[0,y+210,600,190],photos:[628,0,450,400]},fill:.85,blank:0,maxUpscale:1,photoArea:160000,slide:{elements:[]}},composition);
+ assert.ok(compareEvidence(sample(0),sample(70),composition)<0);
 });
