@@ -85,7 +85,11 @@ export async function renderPreviewGrid({ htmlFile, previewFile, zoom, chrome = 
           const fg = getComputedStyle(value).color;
           const rgb = bg.match(/^rgb\((\d+), (\d+), (\d+)\)$/);
           const solid = !!rgb && Math.max(...rgb.slice(1).map(Number)) < 220 && fg === 'rgb(255, 255, 255)';
-          cards.push({label:label.innerText,value:value.innerText,bg,fg,solid});
+          const rect = tile.getBoundingClientRect();
+          cards.push({label:label.innerText,value:value.innerText,bg,fg,solid,
+            fontSize:parseFloat(getComputedStyle(value).fontSize),
+            bounds:[rect.x,rect.y,rect.width,rect.height].map(Math.round),
+            area:Math.round(rect.width*rect.height)});
         }
         const max = Math.max(...labels.map(l=>l.size));
         const hot = labels.filter(l=>l.size===max).map(l=>l.index);

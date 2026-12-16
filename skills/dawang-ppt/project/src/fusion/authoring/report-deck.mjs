@@ -1,3 +1,4 @@
+import { designBrief, compareEvidence, measureEvidence } from './evidence-composition.mjs';
 import { imageElement } from './elements.mjs';
 import { validImageCrop } from '../scene/image-crop.mjs';
 import { REPORT_ROLES, REPORT_ROLES_COMFY, REPORT_ROLES_COMPACT, REPORT_ROLES_HERO, REPORT_ROLES_LARGE, REPORT_ROLES_ROOMY, actionPanel, categoryBreakdownCard, conversionFunnel, createTheme, diagnosisTrio, dualTrackRoadmap, executiveBriefCard, featureMatrixCard, groupedBarChart, hubArchitecture, icebergModel, imageSize, kpiStrip, labelBand, metricBento, metricTiles, modernGantt, multiLineChart, okrGoalTree, orbitFlywheel, periodTracker, photoGroup, pyramidStack, quadrantMatrix, quoteCards, radarScoreCard, radialGauges, rankedBarList, readableInk, riskMitigationStrip, specProfileCard, textWidth, colorRoles, lighten, pointList, pointsHeight } from './layout-kit.mjs';
@@ -703,13 +704,20 @@ function pageWriter({ page, zones, theme, measurer }) {
         return { height: b.height, width: w, elements: [panel('metrics-panel', [x, y, w, b.height]), ...b.elements], frame: 'metrics-panel', module: 'metricTiles', variant: `${items.length}-bento`, title: b.valueSize, sizes, reason: '重点数据放大形成 Bento 组合格，消除上下大面积留空', bindings };
       }
       const fit = figureRow(items, w, { base: baseSize('metrics') });
+      // Use the current theme's type scale. Reserve growth for comparisons or
+      // decision evidence; measuredSize still fits long amounts and labels.
+      if (fit && page.evidenceWeight === 'context') fit.size = baseSize('metrics');
+      if (fit && page.evidenceWeight === 'decisive') {
+        fit.size = Math.round(baseSize('metrics') * 1.5);
+        fit.width = w;
+      }
       if (page.figureForm === 'strip' && !goals.length) { const made = w >= W - 1 ? await stripRow(fit, x, y, w, h) : await stripColumn(fit, x, y, w, h); if (made) return made; }
       if (fit && hero) { const made = await heroRow(items, fit, x, y, w, h); if (made) return made; }
       if (fit) {
         const spanFull = w >= W - 1;
         const useW = spanFull || sharedWidth ? w : fit.width;
         if (spanFull && goals.length > 1 && fit.tight) fit.size = Math.min(100, Math.round(metricSize * 1.5));
-        const common = { id: 'm', x: x + 16, width: useW - 32, size: metricSize, figureSize: fit.size, columns: items.length, gap: 12, highlight: metricFocus(page.data), highlightStyle: 'solid', fill: surf, theme: solidTheme, items, iconCap: fit.icons || (spanFull && items.length === 2) ? 68 : 0 };
+        const common = { id: 'm', x: x + 16, width: useW - 32, size: metricSize, figureSize: fit.size, columns: items.length, gap: 12, highlight: metricFocus(page.data), highlightStyle: page.evidenceWeight === 'context' ? 'tint' : 'solid', fill: surf, theme: solidTheme, items, iconCap: fit.icons || (spanFull && items.length === 2) ? 68 : 0 };
         await settleFigures('metrics', common);
         const natural = metricTiles({ ...common, y: 0 }).height + 32, height = Math.max(natural, h || 0), real = metricTiles({ ...common, y: y + 16, tileHeight: height - 32 });
         const bindings = page.data.map((d, i) => ({ ref: `${pid}:data-${i + 1}`, elementIds: [`m-value-${i + 1}`, ...(goals.length > 1 && d.target != null ? [`m-note-${i + 1}`] : [])] })), sizes = sizesOf(real.elements, bindings.flatMap((b) => b.elementIds));
@@ -1165,7 +1173,20 @@ function pageWriter({ page, zones, theme, measurer }) {
           const capBox = roles.caption.fontSize >= 20 ? 29 : 26;
           const cellH = ri === col.length - 1 ? Math.max(52, y + H - cy - capH) : baseCellH;
           const capY = cy + cellH + Math.min(5, CAP - capBox);
-          if (isContainPhoto(ph)) {
+          if (page.evidenceWeight && validImageCrop(ph.crop)) {
+            // The designated evidence region is indivisible. Fit the photo
+            // itself, never stretch it or take a second crop to fill its slot.
+            const size = imageSize(ph.src);
+            const ratio = size.width * ph.crop[2] / (size.height * ph.crop[3]);
+            const iw = Math.min(cw,cellH*ratio), ih = iw/ratio;
+            const ix = cx+(cw-iw)/2, iy = cy+(cellH-ih)/2;
+            const img = imageElement({id:id+'-img-1',src:ph.src,bounds:[ix,iy,iw,ih],
+              fit:'cover',crop:ph.crop,naturalSize:[size.width,size.height],alt:ph.caption || ''});
+            elements.push(img);
+            if (capH) elements.push(text(id+'-cap',ph.caption,[cx,iy+ih+capY-cy-cellH,cw,capBox],
+              theme.roleStyle('caption',{lineHeight:1.25,textAlign:'center'})));
+            bindings.push({ref:pid+':photo-'+(ph.index+1),elementIds:[img.id]});
+          } else if (isContainPhoto(ph)) {
             const framed = framedContainPhoto({ id, ph, bounds: [cx, cy, cw, cellH], theme });
             elements.push(...framed.elements);
             if (capH) elements.push(text(`${id}-cap`, ph.caption, [framed.cardBounds[0], capY, framed.cardBounds[2], capBox], theme.roleStyle('caption', { lineHeight: 1.25, textAlign: framed.cardBounds[0] > cx + 8 ? 'center' : 'left' })));
@@ -1285,7 +1306,7 @@ async function layoutPage({ page, plan, theme, measurer, layout, pageNo, total, 
   const sumOthers = () => measuredRows.reduce((a, r) => a + (r.photo ? 0 : r.h), 0);
   const splitFor = (H) => { const cols = photoColumns(page.photos), rightW = Math.round(Math.max(W * 0.3, Math.min(W * 0.52, naturalPhotoWidth(cols, H)))); return { leftW: W - rightW - 28, rightW }; };
   // A module beside the photos, or a pair of bands inside that column, is laid out by stackItem.
-  const stackItem = async (z, box) => { if (!Array.isArray(z)) return render(z, box); const ws = await bandWidths(z, box.w), natural = Math.max(...(await inOrder(z, (q, i) => render(q, { ...box, w: ws[i] }))).map((m) => m.height)); let cx = box.x; const parts = await inOrder(z, async (q, i) => { const m = await render(q, { ...box, x: cx, w: ws[i], h: natural }), part = { z: q, m, box: [cx, box.y, ws[i], m.height] }; cx += ws[i] + baseGap; return part; }); return { height: natural, module: 'metricTiles', parts }; };
+  const stackItem = async (z, box) => { if (!Array.isArray(z)) return render(z, page.evidenceWeight && z==='metrics' ? {...box,sharedWidth:true} : box); const ws = await bandWidths(z, box.w), natural = Math.max(...(await inOrder(z, (q, i) => render(q, { ...box, w: ws[i] }))).map((m) => m.height)); let cx = box.x; const parts = await inOrder(z, async (q, i) => { const m = await render(q, { ...box, x: cx, w: ws[i], h: natural }), part = { z: q, m, box: [cx, box.y, ws[i], m.height] }; cx += ws[i] + baseGap; return part; }); return { height: natural, module: 'metricTiles', parts }; };
   // A pair of bands on a text-and-photo page follows the page's column split, so the divider lines up all the way down.
   // The split is final before anything is placed: modules keep their own height beside photos and the photos narrow to
   // the column instead, and that narrowing is applied here once, not later in place(), where bands would miss it.
@@ -1532,7 +1553,7 @@ async function layoutPage({ page, plan, theme, measurer, layout, pageNo, total, 
   const images = elements.filter((e) => e.type === 'image'), photoArea = images.reduce((a, e) => a + e.bounds[2] * e.bounds[3], 0);
   // How far the most enlarged photo is blown up past its own pixels (1 = shown at its size or smaller).
   const maxUpscale = images.reduce((most, e) => { try { const s = imageSize(e.src), nw = (s.width ?? s.w ?? s[0]) * (Array.isArray(e.crop) ? e.crop[2] : 1); return nw > 0 ? Math.max(most, e.bounds[2] / nw) : most; } catch { return most; } }, 1);
-  return { rows: mirror ? rows.map((r) => (r && r.left ? { ...r, photosLeft: true } : r)) : rows, photoArea, maxUpscale, centred: centred.size, focusGuessed: !(page.focus && title.includes(page.focus)) && firstClause === title, fill: naturalUsed / (BOTTOM - pageTop), blank: 1 - (end - start) / (BOTTOM - pageTop), slide: { slideId: page.id, mode: 'composition', elements: [...chrome, ...elements] }, modules: Object.fromEntries(Object.entries(design).map(([z, { m }]) => [z, m.frame || m.bindings[0]?.elementIds[0]])) };
+  return { boxes: Object.fromEntries(placedBoxes.map(({z,box})=>[z,box])), rows: mirror ? rows.map((r) => (r && r.left ? { ...r, photosLeft: true } : r)) : rows, photoArea, maxUpscale, centred: centred.size, focusGuessed: !(page.focus && title.includes(page.focus)) && firstClause === title, fill: naturalUsed / (BOTTOM - pageTop), blank: 1 - (end - start) / (BOTTOM - pageTop), slide: { slideId: page.id, mode: 'composition', elements: [...chrome, ...elements] }, modules: Object.fromEntries(Object.entries(design).map(([z, { m }]) => [z, m.frame || m.bindings[0]?.elementIds[0]])) };
 }
 
 // The cover: the deck name, the one sentence that says how the period went and up to three figures, with an optional
@@ -2364,13 +2385,13 @@ export async function balanceLineBreaks(slides, measurer) {
   return fixed;
 }
 
-export async function composeReportDeck({ outline, deck, palette = 'blue-gold', measurer, footer: rawFooter, layouts = {}, header = 'tag', baseDir = '', fontFamily, displayFamily, withVariants = true, deckContext = null }) {
+export async function composeReportDeck({ designPages = [], outline, deck, palette = 'blue-gold', measurer, footer: rawFooter, layouts = {}, header = 'tag', baseDir = '', fontFamily, displayFamily, withVariants = true, deckContext = null }) {
   const effectiveBaseDir = baseDir || (typeof process !== 'undefined' && typeof process.cwd === 'function' ? process.cwd() : '');
   const footer = rawFooter && String(rawFooter).replace(/(定稿|终稿|初稿|修订)版?/g, '').replace(/\s*·\s*[^·]*规范\s*$/, '').replace(/[_\s]+/g, ' ').replace(/^[\s·\-]+|[\s·\-]+$/g, '').trim();
   const resolved = typeof palette === 'string' ? reportPalette(palette) : palette, plans = deck.contentPlan.slides;
   const fontOpts = { ...(fontFamily ? { fontFamily } : {}), ...(displayFamily ? { displayFamily } : {}) };
   const compact = { ...createTheme({ palette: resolved, roles: REPORT_ROLES_COMPACT, ...fontOpts }), compact: true }, dense = createTheme({ palette: resolved, roles: REPORT_ROLES, ...fontOpts }), comfy = createTheme({ palette: resolved, roles: REPORT_ROLES_COMFY, ...fontOpts }), roomy = createTheme({ palette: resolved, roles: REPORT_ROLES_ROOMY, ...fontOpts }), large = createTheme({ palette: resolved, roles: REPORT_ROLES_LARGE, ...fontOpts }), hero = createTheme({ palette: resolved, roles: REPORT_ROLES_HERO, ...fontOpts }), themes = { compact, dense, comfy, roomy, large, hero };
-  const slides = [], anchors = {}, scales = {}, sparse = [], loose = [], narrow = [], focusGuessed = [], rearranged = [], variantMeta = [];
+  const compositions = [], slides = [], anchors = {}, scales = {}, sparse = [], loose = [], narrow = [], focusGuessed = [], rearranged = [], variantMeta = [];
   let lastForm = null, lastItems = null, lastShape = null; const forms = [], varied = [];
   const absolute = (raw) => (raw.photos ? { ...raw, photos: raw.photos.map((ph) => ({ ...ph, src: resolvePhotoSrc(effectiveBaseDir, ph.src) })) } : raw);
   // Pages are numbered by their place in the deck, as the editor, the PDF and the user's own outline count them
@@ -2407,7 +2428,55 @@ export async function composeReportDeck({ outline, deck, palette = 'blue-gold', 
     if (page.role === 'section') { const curSecNo = deckContext?.sectionNo || (sectionCount + 1); sectionCount++; const made = await layoutSection({ page, plan, theme: dense, measurer, sectionNo: curSecNo, pageNo: thisPage, total: numbered, footer }); slides.push(made.slide); anchors[plan.slideId] = made.modules; scales[plan.slideId] = 'section'; continue; }
     if (page.role === 'closing') { const made = await layoutClosing({ page, plan, theme: dense, measurer, deckTitle: outline.title, pageNo: thisPage, total: numbered, footer }); slides.push(made.slide); anchors[plan.slideId] = made.modules; scales[plan.slideId] = 'closing'; continue; }
     const evidence = layouts[plan.slideId] ? undefined : evidenceRows(page, plan.visualDecision.zones.map(z => z.id));
-    const requested = layouts[plan.slideId] ?? evidence;
+    const zones = plan.visualDecision.zones.map(z=>z.id);
+    const source = designPages[i];
+    const requestedLayout = layouts[plan.slideId] ?? evidence;
+    // Only the validated brief below can change automatic emphasis.
+    delete page.evidenceWeight;
+    const brief = !requestedLayout && source && (source.id || 'p'+(i+1))===plan.slideId &&
+      designBrief(source,outline,zones);
+    let automatic;
+    const projection = (brief || evidence) && createTheme({palette:resolved,roles:{...REPORT_ROLES_HERO,
+      tableHeader:{fontSize:20,fontWeight:600},caption:{fontSize:20,fontWeight:400}},...fontOpts});
+    if (source?.visualIntent?.composition && !brief)
+      compositions.push({page:plan.slideId,status:'manual',reason:'显式设置、锁定或设计引用不完整'});
+    if (brief) {
+      const {tops,bottoms,core,flows,has} = pageParts(page,zones);
+      const options = [defaultLayout(page,zones), ...layoutCandidates(page,zones,10)];
+      // Preserve closing qualifications. Rotate the primary group through the body.
+      if (!flows.length && core.length && core.length <= 4) {
+        const body = [...core].sort((a,b)=>Number(b===brief.primary)-Number(a===brief.primary));
+        if (!has('photos')) {
+          options.push([...tops,...body,...bottoms], [...body,...tops,...bottoms]);
+          if (body.length===2) options.push([...tops,body,...bottoms]);
+        } else if (page.photos.length===1 && page.photos[0].caption && tops.length===1) {
+          options.push([{left:body,right:'photos',above:tops[0]},...bottoms],
+            [body[0],{left:[...tops,...body.slice(1)],right:'photos'},...bottoms]);
+        }
+      }
+      const trials = [], seen = new Set();
+      for (const rows of options) {
+        const key = JSON.stringify(rows);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        for (const [scale,theme] of [['projection',projection],['dense',dense]]) {
+          try {
+            const result = await layoutPage({page:{...page,figureForm:'tiles',evidenceWeight:brief.metrics},plan:structuredClone(plan),
+              theme,measurer,layout:rows,pageNo:thisPage,total:numbered,footer,header});
+            const measured = measureEvidence(result,brief);
+            trials.push({rows,scale,measured});
+            break;
+          } catch (error) {
+            if (!cannotFit(error)) throw error;
+            trials.push({rows,scale,rejected:error.message});
+          }
+        }
+      }
+      automatic = trials.filter(t=>t.measured).sort((a,b)=>compareEvidence(a.measured,b.measured,brief))[0];
+      compositions.push({page:plan.slideId,brief,trials,winner:trials.indexOf(automatic),status:automatic?'selected':'manual'});
+      if (automatic) Object.assign(page,{figureForm:'tiles',evidenceWeight:brief.metrics});
+    }
+    const requested = requestedLayout ?? automatic?.rows;
     if (evidence && page.evidenceLayout.lead === 'column' && !page.figureStyle) page.figureForm = 'tiles';
     let chosen = requested;
     let mirror = false;
@@ -2415,10 +2484,12 @@ export async function composeReportDeck({ outline, deck, palette = 'blue-gold', 
     let out, initialScale = 'dense';
     // A photo can occupy the spare space even when the text is small. Try the
     // projection sizes before the ordinary fill-based selection for this pair.
-    if (evidence) {
-      const roles = {...REPORT_ROLES_HERO, tableHeader:{fontSize:20,fontWeight:600}, caption:{fontSize:20,fontWeight:400}};
+    if (automatic) {
+      initialScale = automatic.scale;
+      out = await attempt(initialScale === 'projection' ? projection : dense);
+    } else if (evidence) {
       try {
-        out = await attempt(createTheme({palette:resolved,roles,...fontOpts}));
+        out = await attempt(projection);
         initialScale = 'projection';
       } catch (error) { if (!cannotFit(error)) throw error; }
     }
@@ -2458,7 +2529,7 @@ export async function composeReportDeck({ outline, deck, palette = 'blue-gold', 
       }
       return { out: current, scale };
     };
-    let best = { ...(await scaleUp(out, initialScale)), layout: chosen };
+    let best = { ...(automatic ? {out,scale:initialScale} : await scaleUp(out, initialScale)), layout: chosen };
     // Fitting is not enough: a page that fits with room to spare tries the nearest other arrangements and stops at the
     // first that fills the body. Natural height is compared, so stretched blocks do not count as content.
     if (!requested && best.scale !== 'compact' && best.out.fill < FILL_TARGET) {
@@ -2793,7 +2864,7 @@ export async function composeReportDeck({ outline, deck, palette = 'blue-gold', 
     }
   }
 
-  return { theme: dense, scales, anchors, sparse, loose, narrow, focusGuessed, rearranged, rewrapped, forms, varied };
+  return { theme: dense, compositions, scales, anchors, sparse, loose, narrow, focusGuessed, rearranged, rewrapped, forms, varied };
 }
 
 // Fills the deck-level statements a report needs, from what was actually placed: the through-line and a management-report

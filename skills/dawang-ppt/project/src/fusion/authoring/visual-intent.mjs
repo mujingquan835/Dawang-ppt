@@ -27,6 +27,15 @@ export function inspectIntent(page, view) {
   const {visualIntent:intent, readerTask, evidenceReason, focus} = page;
   const cards = view?.cards ?? [];
   const actual = {cards:cards.filter(card=>card.solid), points:view?.hot ?? []};
+  if (intent?.composition) {
+    actual.observedCards = cards;
+    // A unique contrasting surface with two or more visible cards. Never
+    // infer emphasis from an authored element identifier.
+    if (!actual.cards.length && cards.length >= 3) {
+      const unique = cards.filter(c=>c.bg && cards.filter(x=>x.bg===c.bg).length===1);
+      if (unique.length===1) actual.cards = unique;
+    }
+  }
   const record = {id:page.id,readerTask,evidenceReason,focus,
     conclusion:page.keyLine?.text ?? page.keyLine ?? page.title,intent,actual};
   if (!intent) return {...record,status:'unchecked'};

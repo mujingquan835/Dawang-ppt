@@ -469,6 +469,8 @@ async function build(options, originalDraft = null) {
         if (locks.has(mode)) page.copyMode = mode;
       });
     }
+    const designPages = review && !baseHtmlProject && !baseOutline
+      ? lintedOutline.pages.map(p=>p.visualIntent?.composition ? structuredClone(p) : null) : [];
     if (review) {
       for (const page of lintedOutline.pages) applyIntent(page,lintedOutline,baseOutline);
     }
@@ -492,6 +494,7 @@ async function build(options, originalDraft = null) {
         palette: paletteChoice,
         measurer,
         footer: footer ?? raw.footer ?? [outline.title, outline.period].filter(Boolean).join(' · '),
+        designPages,
         layouts: raw.layouts || {},
         header: raw.header || header,
         baseDir: inputDir,
@@ -532,6 +535,7 @@ async function build(options, originalDraft = null) {
       });
       composeInfo = {
         scales: composed.scales,
+        compositions: composed.compositions,
         rearranged: composed.rearranged,
         sparse: composed.sparse,
         loose: composed.loose,

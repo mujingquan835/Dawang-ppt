@@ -477,7 +477,7 @@ export function metricTiles({ id, x, y, width, items, theme, size = 72, columns,
     const withIcon = name && everyIcon;
     const built = renderMetricCard({
       id, num: i + 1, cx: tx, cy: ty, cw: tileW, ch: tileH, it,
-      solid, isPartner, theme, p, r: roles, insetX,
+      solid, isPartner, theme, p, r: roles, insetX, tinted: on && highlightStyle === 'tint', evidenceLabel: highlightStyle === 'tint',
       forcedValSize: !figureSize && (tileW / Math.max(1, tileH) >= 1.65 && tileW >= 360 && !withIcon) ? null : valueSize,
       forcedLabelSize: labelSize,
       iconInfo: withIcon ? { name, size: iconS } : null,
@@ -493,10 +493,10 @@ export function metricTiles({ id, x, y, width, items, theme, size = 72, columns,
 // Adapts purely from the card's own (cw, ch) geometry — never hardcoded to a specific slide:
 //   - Wide horizontal card (cw / ch >= 1.65 & cw >= 360): Left Meta (Label + Target Pill) | Right Giant Figure
 //   - Square / compact card: Vertically stacked with figure scaled proportionally to fill the box cleanly
-function renderMetricCard({ id, num, cx, cy, cw, ch, it, solid, isPartner, theme, p, r, forcedValSize = null, forcedLabelSize = null, iconInfo = null, maxValCap = null, accentBar = false, insetX }) {
+function renderMetricCard({ evidenceLabel = false, tinted = false, id, num, cx, cy, cw, ch, it, solid, isPartner, theme, p, r, forcedValSize = null, forcedLabelSize = null, iconInfo = null, maxValCap = null, accentBar = false, insetX }) {
   const pad = insetX ?? Math.min(28, Math.max(18, Math.round(cw * 0.055)));
   const iw = cw - pad * 2;
-  const fill = solid ? r.primary : (p.dark ? (p.surface || '#152238') : '#FFFFFF');
+  const fill = tinted ? (p.dark ? '#253A58' : lighten(r.primary, 0.87)) : solid ? r.primary : (p.dark ? (p.surface || '#152238') : '#FFFFFF');
   const stroke = solid ? null : (isPartner ? (p.dark ? p.line : lighten(r.secondary, 0.35)) : (p.line || '#E2E6EE'));
   const mainColor = p.primary ? r.primary : (p.accent || r.primary);
   const topAccent = solid ? r.pop : isPartner ? r.secondary : mainColor;
@@ -571,7 +571,8 @@ function renderMetricCard({ id, num, cx, cy, cw, ch, it, solid, isPartner, theme
   let finalValSize = splitValSz;
   if (useSplit) {
     const labelSz = splitLabelSz;
-    const labelH = Math.max(Math.ceil(labelSz * 1.35), textHeight(it.label || '', labelSz, splitLeftW, 1.3));
+    // Reserve font ascender/descender space for wrapped evidence labels.
+    const labelH = Math.max(Math.ceil(labelSz * 1.35), textHeight(it.label || '', labelSz, splitLeftW, 1.3) + (evidenceLabel ? Math.ceil(labelSz * .2) : 0));
     let noteSz = solid ? 15 : 14;
     if (it.note) while (noteSz > 12 && Math.ceil(textWidth(it.note, noteSz) * 1.16) + 26 > splitLeftW) noteSz -= 1;
     const pillW = it.note ? Math.min(splitLeftW, Math.ceil(textWidth(it.note, noteSz) * 1.16) + 26) : 0;

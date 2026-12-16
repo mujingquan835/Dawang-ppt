@@ -47,7 +47,13 @@ node <skill>/scripts/dawang.mjs ingest "<散图或文档目录>" --draft "<粗�
 
 完整大纲带 --depth standard 和 --preview 时，未指定 highlight 的可改指标组按上述唯一引用设重点。查 review.visualIntent 的 actual 和 status。unchecked 缺意图，manual 需目检，conflict 保留诊断并停止交付。matched 只说明支持的实色卡或图点对应且引用文字可找到，仍须查 renderIssues 和实图。遮标题看第一眼，再核对图注、表行归属、限定和照片裁切。若有误读风险，允许重构时调整大纲和 order 后重渲染，留下前后图与取舍理由。
 
-**单图活动页的构图对照**　材料同时包含指标、表格、带图注的单张照片与有独立 id 的说明时，可在重构副本的正文页加 `"evidenceLayout":{"lead":"column","context":"scope"}`。context 引用 statements 中的实际说明 id，其余句子按数组顺序放在底部。column 让指标与表格共用左栏，说明和照片共用右栏。band 让指标通栏，说明与表格在下方并排于照片左侧。按听众追问选择，保留照片和必要限定。对照时只改 lead，核对实际字宽、裁切、共边和第一眼重点。不适用、已锁定或有人工布局时沿用原路径。
+**新建活动页的自主构图**　先判断听众需要做出的决定。把支持决定、解释口径、仅作背景的材料分开。数字相同也可能需要不同视觉权重。明细可用于追查差异，签收、到货、客户领取和业绩各有不同证据边界。不要用内容数量推断业务价值，也不要把空白当作补文案的理由。
+
+在上方 visualIntent 内可增加 composition。primary 填最值得先定位的现有区域 id，如 metrics、table 或真实说明 id。metrics 用 context（辅助核对）、compare（并列比较）或 decisive（数字直接决定结论）。related 为需要就近核实的区域 id 对数组，reason 写清证据价值与取舍。例 `"composition":{"primary":"table","metrics":"context","related":[["metrics","scope"]],"reason":"按明细核对差异，登记量只解释范围"}`。scope 必须在当前页存在。metric 仍引用数字组内应先读的一项，与整页主区域分开。先读材料再写，不照抄示例。保留照片图注和必要限定。没有可靠依据就不要填写。
+
+新稿走 fast:build --depth standard --preview，不预选 order、layouts、figureStyle 或 evidenceLayout。当前支持普通指标与说明、表格、零或一张照片的组合。多图、目标进度、锁定、显式强调、基线合并等保留原流程。查 compose.compositions 中 trials、winner（从零起）与实际截图。缺记录、manual 或 winner 为 -1 时不宣称自动选择成功。review.visualIntent 还可观察唯一浅色底、数字尺寸和卡片边界，两个浅色卡片需目检。matched 不代表整页合格。先保存首次 HTML、输入、日志与截图，再遮标题核对重点，恢复标题后复查表格口径、图注与限定。确有误读才调整意图并另存重渲染，区分程序组版、AI 看图调整和手工编辑。
+
+**仅在明确指定构图时做单图活动页对照**　材料同时包含指标、表格、带图注的单张照片与有独立 id 的说明时，可在重构副本的正文页加 `"evidenceLayout":{"lead":"column","context":"scope"}`。context 引用 statements 中的实际说明 id，其余句子按数组顺序放在底部。column 让指标与表格共用左栏，说明和照片共用右栏。band 让指标通栏，说明与表格在下方并排于照片左侧。按听众追问选择，保留照片和必要限定。对照时只改 lead，核对实际字宽、裁切、共边和第一眼重点。不适用、已锁定或有人工布局时沿用原路径。
 
 写出 `<临时目录>/outline.json`（严格参照下方**完整字段速查**，图片与表格可直接写 `"IMG-01"`、`"TBL-01"` 短 ID，**禁止在 `outline.json` 里强行锁死 `layouts` 或在正文里写“左三右二/放几个圆环”等几何版式词**）：
 
