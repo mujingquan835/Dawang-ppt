@@ -68,10 +68,29 @@ export async function renderPreviewGrid({ htmlFile, previewFile, zoom, chrome = 
             });
           }
         }
+        // Read actual solid cards from the light theme. Other styles require inspection.
+        const cards = [];
+        const surfaces = [...root.querySelectorAll('[data-fusion-element^="m-tile-"],[data-fusion-element="m-anchor"]')];
+        const containsCenter = (surface, child) => {
+          const box = surface.getBoundingClientRect(), rect = child.getBoundingClientRect();
+          const x = rect.left + rect.width/2, y = rect.top + rect.height/2;
+          return x > box.left && x < box.right && y > box.top && y < box.bottom;
+        };
+        if (review) for (const value of root.querySelectorAll('[data-fusion-element^="m-value-"]')) {
+          const n = value.dataset.fusionElement.split('-').pop();
+          const label = root.querySelector('[data-fusion-element="m-label-'+n+'"]');
+          const tile = surfaces.find(el=>label && containsCenter(el,value) && containsCenter(el,label));
+          if (![tile,label,value].every(el=>el?.checkVisibility({opacityProperty:true,visibilityProperty:true}))) continue;
+          const bg = getComputedStyle(tile).backgroundColor;
+          const fg = getComputedStyle(value).color;
+          const rgb = bg.match(/^rgb\((\d+), (\d+), (\d+)\)$/);
+          const solid = !!rgb && Math.max(...rgb.slice(1).map(Number)) < 220 && fg === 'rgb(255, 255, 255)';
+          cards.push({label:label.innerText,value:value.innerText,bg,fg,solid});
+        }
         const max = Math.max(...labels.map(l=>l.size));
         const hot = labels.filter(l=>l.size===max).map(l=>l.index);
         const heading = review ? root.querySelector('[data-fusion-element="title"]')?.innerText : undefined;
-        return {issues,view:{id:slide.dataset.slideId,heading,texts,text:texts.join(' '),hot}};
+        return {issues,view:{id:slide.dataset.slideId,heading,cards,texts,text:texts.join(' '),hot}};
       }, {idx:i,review:!!zoom});
       overflows.push(...audit.issues);
       if (zoom) views.push(audit.view);

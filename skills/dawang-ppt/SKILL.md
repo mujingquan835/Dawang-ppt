@@ -43,6 +43,10 @@ node <skill>/scripts/dawang.mjs ingest "<散图或文档目录>" --draft "<粗�
 - 主组件回答本页问题，辅助组件承接一个自然追问。共享分母或主题只说明可以同页，不足以证明值得合并；已有导语 + 3 张要点卡（`itemStyle: "cards"`）+ 预算/占比条时，不必硬塞第四块大指标卡导致页面拥挤。不设组件数或页数配额。
 - 反向审稿：遮掉一个组件会损失什么判断？图形是否暗示材料没有支持的因果、批次或时间关系？稀疏提示和组件建议须服从上述判断。
 
+**新稿的视觉重点**　先用材料回答 readerTask，写清结论、证据用途和不能推断的结果。需要明确首读指标时，正文页可加 `"visualIntent":{"source":"ai","metric":"复核完成","support":["申请总量","收件记录"],"limit":"仍待确认"}`。metric 引用唯一的 data.label，support 按追问顺序列出成稿中能逐字找到的辅助证据，limit 引用关键限定原文。折线图把 metric 换成 point（第一系列的类别名），按业务关系另设 emphasis。先独立判断要证明什么，不能从高亮反填期望。用户明确指定时 source 填 user。无依据保留空缺，不猜测。保留旧稿显式 highlight、锁稿和人工样式，冲突由作者核实。
+
+完整大纲带 --depth standard 和 --preview 时，未指定 highlight 的可改指标组按上述唯一引用设重点。查 review.visualIntent 的 actual 和 status。unchecked 缺意图，manual 需目检，conflict 保留诊断并停止交付。matched 只说明支持的实色卡或图点对应且引用文字可找到，仍须查 renderIssues 和实图。遮标题看第一眼，再核对图注、表行归属、限定和照片裁切。若有误读风险，允许重构时调整大纲和 order 后重渲染，留下前后图与取舍理由。
+
 写出 `<临时目录>/outline.json`（严格参照下方**完整字段速查**，图片与表格可直接写 `"IMG-01"`、`"TBL-01"` 短 ID，**禁止在 `outline.json` 里强行锁死 `layouts` 或在正文里写“左三右二/放几个圆环”等几何版式词**）：
 
 - **模式 A（用户要求“先写大纲 / 先看框架”时）**：

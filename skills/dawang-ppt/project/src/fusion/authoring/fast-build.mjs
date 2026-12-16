@@ -12,6 +12,7 @@ import { saveProject, loadProject } from '../project/store.mjs';
 import { writePortableDeckHtml } from '../shell/page.jsx';
 import { exportProjectPptxHeadless } from '../export/pptx.mjs';
 import { reportPalette } from './report-palettes.mjs';
+import { applyIntent, inspectIntent } from './visual-intent.mjs';
 import { reviewDraft, checkRender } from './finished-review.mjs';
 import { renderPreviewGrid } from './preview-grid.mjs';
 import { attachLayoutVariants } from './layout-variants.mjs';
@@ -468,6 +469,9 @@ async function build(options, originalDraft = null) {
         if (locks.has(mode)) page.copyMode = mode;
       });
     }
+    if (review) {
+      for (const page of lintedOutline.pages) applyIntent(page,lintedOutline,baseOutline);
+    }
     const inheritedProjectId = lintedOutline.projectId
       || baseHtmlProject?.requirements?.projectId
       || prevWorkspaceProject?.requirements?.projectId;
@@ -608,6 +612,11 @@ async function build(options, originalDraft = null) {
     phases.previewMs = previewResult.previewMs;
     if (review) {
       review.renderIssues = checkRender(review,previewResult);
+      review.visualIntent = raw.pages.map((page,i) =>
+        inspectIntent(page,previewResult.views.find(v=>v.id===(page.id || 'p'+(i+1)))));
+      for (const result of review.visualIntent) {
+        if (result.status === 'conflict') review.renderIssues.push({kind:'visual-intent',...result});
+      }
       review.blocked = review.renderIssues.length > 0;
       review.observed = previewResult.views.map(({id,hot,texts})=>{
         const action = review.decisions.find(d=>d.page===id && d.source==='talk.action');
