@@ -45,3 +45,8 @@ The default authoring rules are now `skills/dawang-ppt/references/rules/`, writt
 ## Own deck runtime (tapwang-ppt branch, 2026-11-12)
 
 The deck page, browser runtime (navigation, page list, presenting, text editing, undo, export menu, in-browser PDF) and preview-server helpers are now independently written in `skills/dawang-ppt/project/src/fusion/shell/`. The upstream editing shell (`template-swiss.html`), view-model, theme runtime and template themes, prebuilt theme bundles, legacy workflow scripts, demo assets, and the bundled copy of the upstream skill (`skills/dashiai-ppt`) have been removed from this branch, as has the historical `runtime/` prototype that drove them. Earlier versions of this repository were based on chuspeeism/dashi-ppt-skill (AGPL-3.0); this branch remains distributed under AGPL-3.0 and keeps that attribution. Open-licence fonts formerly shipped with the upstream template are no longer bundled; OPPO Sans 4.0 is shipped whole under its own licence in `skills/dawang-ppt/project/assets/fonts/`.
+
+## Intelligent Design Edition (`v1.0.0-rc.1`, 2026-12-25)
+
+Release `v1.0.0-rc.1` merges the report-quality and visual-quality engineering milestones: audience-first `reportPlan` and `--base` verification, three-tier `--depth` review, offline editing for line charts, tables, bar charts, and metric cards, and the public blue-gold design guidelines and composition tools (`skills/dawang-ppt/references/fusion/blue-gold/`). Private business case assets (`references/fusion/blue-gold/local/`) and local font binaries are excluded from the public repository and release archives.
+

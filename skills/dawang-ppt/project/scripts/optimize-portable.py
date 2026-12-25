@@ -8,6 +8,7 @@ Fast parallel portable asset optimizer for Dawang-PPT:
 import base64
 import io
 import json
+import os
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -20,8 +21,14 @@ COMMON_ZH = (
 )
 
 
-DEFAULT_SOURCE_HAN_TTC = "/Users/meimaodawang/Library/Fonts/SourceHanSans.ttc"
-DEFAULT_YOUSHE_TTF = "/Users/meimaodawang/Library/Fonts/优设标题黑.ttf"
+DEFAULT_SOURCE_HAN_TTC = os.environ.get(
+    "DAWANG_SOURCE_HAN_TTC",
+    str(Path.home() / "Library" / "Fonts" / "SourceHanSans.ttc"),
+)
+DEFAULT_YOUSHE_TTF = os.environ.get(
+    "DAWANG_YOUSHE_TTF",
+    str(Path.home() / "Library" / "Fonts" / "优设标题黑.ttf"),
+)
 SOURCE_HAN_WEIGHT_INDEX = {300: 7, 400: 17, 700: 32, 900: 42}
 
 

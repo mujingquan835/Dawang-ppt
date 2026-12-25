@@ -4,8 +4,8 @@
     "name": "大师的AI小灶"
   },
   "metadata": {
-    "description": "Dawang-PPT original editor with relationship-driven composition and editable export",
-    "version": "0.2.0-dev"
+    "description": "Dawang-PPT intelligent report authoring engine, offline HTML Studio with editable data components, and native PPTX export",
+    "version": "1.0.0-rc.1"
   },
   "plugins": [
     {

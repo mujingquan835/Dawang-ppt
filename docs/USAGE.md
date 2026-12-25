@@ -1,50 +1,44 @@
 # Dawang-PPT 详细使用说明
 
-适用版本：`v0.2.0-preview.20261104`。终端命令用于一次性安装和排错，日常制作直接给 AI 材料和需求。
+适用版本：**`v1.0.0-rc.1`（智能设计版预发布）**。终端命令用于一次性安装、校验与排错，日常制作直接把材料和要求交给 AI 即可。
 
-## 先看成稿和实际操作
+## 先看成稿与版本说明
 
-[下载4页可编辑合成示例](https://github.com/mujingquan835/Dawang-ppt/releases/download/v0.2.0-preview.20261104/dawang-ppt-editable-showcase.html)后用Chrome/Edge打开，可以先查看、改字和保存，不需要安装skill。示例中的业务内容与数字均为合成。
+- [版本发布说明（`v1.0.0-rc.1`）](RELEASE-v1.0.0-rc.1.md)：完整新增能力、测试边界与已知限制。
+- [可编辑合成示例与拆解](SHOWCASE.md)：查看四类信息关系成稿与网页工作台实际操作图解。
+- [设计制作思路](APPROACH.md)：了解受众导向策划、文案提炼与三层复核原则。
 
-![当前引擎实际成稿的4页概览](images/showcase-overview.png)
-
-| 想了解什么 | 对应说明 |
-|---|---|
-| 每页怎样组织内容 | [4页完整图片与来源](SHOWCASE.md#四种内容关系四个页面) |
-| 怎么选择对象、改字、保存和导出 | [实际操作图解](SHOWCASE.md#实际操作图解) |
-| 怎样提需求、为什么先改文案再排版 | [制作思路](APPROACH.md) |
-| 让AI做自己的稿件 | 继续阅读下面的安装与第一份稿件步骤 |
+![当前引擎实际成稿概览](images/showcase-overview.png)
 
 ## 1. 你需要安装吗？
 
 | 使用方式 | 需要准备 |
 |---|---|
-| 查看、演示、手动修改别人交付的 HTML | Chrome / Edge 和该 HTML 文件 |
-| 让 AI 新建或继续修改演示稿 | 支持本地 skill、终端和浏览器操作的 AI 客户端，以及下面的运行环境 |
+| 查看、演示、离线改字/改数/导出别人交付的 HTML | Chrome / Edge 与该 HTML 文件 |
+| 让 AI 新建、复核或局部返工演示稿 | 支持本地 skill、终端与浏览器操作的 AI 客户端，以及下面的运行环境 |
 
-Dawang-PPT 不是独立 AI 模型或在线生成服务，不附带模型账号与额度。实际模型、权限和费用由你使用的 AI 客户端决定；不需要另配一个专属生成 API。
+Dawang-PPT 不是独立 AI 模型或在线生成服务，不附带模型账号与额度。实际模型、权限与费用由你使用的 AI 客户端决定，不需要额外配置专用生成 API。
 
 ## 2. 环境要求
 
 | 项目 | 要求 |
 |---|---|
 | Node.js | 22 或以上；终端运行 `node --version` 和 `npm --version` 检查 |
-| 浏览器 | Chrome / Chromium / Edge；源文件保存推荐 Chrome / Edge |
-| AI 客户端 | 能读取本地 SKILL.md、执行本地命令并查看浏览器或截图 |
-| 网络 | 首次安装 npm 依赖需要网络；成稿 HTML 可离线使用 |
-| 制作规则 | 已内置（`references/rules/`），不需要另外准备 |
-| 平台 | macOS 为主要实测环境；Windows / Linux 完整制作链路尚未验收 |
-
-Windows 的符号链接权限、CLI 启动器和字体可能需要适配，不能把成功解压等同于完整可用。仅查看、手动编辑交付 HTML 可先用 Chrome / Edge 验证。
+| 浏览器 | Chrome / Chromium / Edge；源文件覆盖保存推荐 Chrome / Edge |
+| AI 客户端 | 能读取本地 `SKILL.md`、执行终端命令并查看预览图 |
+| 网络 | 首次安装 npm 依赖需要网络；成稿 HTML 可完全离线使用 |
+| 制作规则 | 已内置（`references/rules/`），开箱即用，无需另备外部规则资料 |
+| Python（可选） | 若使用便携 HTML 动态字体子集与图片优化脚本，需本机 Python 3 + Pillow / fontTools |
+| 平台 | macOS（Apple Silicon）为主要验证环境；Windows / Linux 完整制作链路尚未全量验收 |
 
 ## 3. 下载并安装
 
-### 推荐：独立分享包
+### 方式一：独立分享包（推荐日常使用）
 
-1. 打开 [本次下载页](https://github.com/mujingquan835/Dawang-ppt/releases/tag/v0.2.0-preview.20261104)。
-2. 选择 `dawang-ppt-v0.2.0-preview.20261104.zip` 附件。Source code 是完整仓库，包含历史维护文件。
-3. 解压得到 `dawang-ppt`，移至长期保留的位置，例如 `~/AI-Skills/dawang-ppt`。安装后不要移动或删除它。
-4. 终端进入该文件夹运行：
+1. 打开 [Release 下载页（`v1.0.0-rc.1`）](https://github.com/mujingquan835/Dawang-ppt/releases/tag/v1.0.0-rc.1)。
+2. 下载 `dawang-ppt-v1.0.0-rc.1.zip` 与可选校验文件 `SHA256SUMS.txt`（不含内部私有案例库）。
+3. 解压得到 `dawang-ppt`，移至长期保留位置（如 `~/AI-Skills/dawang-ppt`），安装后请勿移动或删除。
+4. 终端进入该目录运行：
 
 ```sh
 cd "$HOME/AI-Skills/dawang-ppt"
@@ -53,46 +47,48 @@ node scripts/install.mjs
 node scripts/dawang.mjs doctor
 ```
 
-放在其他位置时修改第一行。首次安装需要访问 npm，后续使用无需每次重装依赖。安装器默认创建 `~/.codex/skills/dawang-ppt` 符号链接，指向当前文件夹，不复制文件。
+`install.mjs` 默认创建 `~/.codex/skills/dawang-ppt` 软链接，不复制文件。
 
-### 其他客户端
+### 注册到其他 AI 客户端
 
-仍在解压后的 skill 根目录，选择自己实际使用的入口执行：
+仍在解压后的 `dawang-ppt` 根目录，按实际使用的客户端执行：
 
 ```sh
 # WorkBuddy
 node scripts/install.mjs --target "$HOME/.workbuddy/skills/dawang-ppt"
-# 使用 .agents/skills 的客户端
+# 通用 .agents/skills 入口
 node scripts/install.mjs --target "$HOME/.agents/skills/dawang-ppt"
-# Claude 的本地用户 skill 目录
+# Claude Code 用户 skill 目录
 node scripts/install.mjs --target "$HOME/.claude/skills/dawang-ppt"
+# Antigravity / Gemini 配置目录
+node scripts/install.mjs --target "$HOME/.gemini/config/skills/dawang-ppt"
 ```
 
-其他客户端使用其实际 skill 目录作为 `--target`。路径已注册不等于应用会话已加载；需新开会话，确认 AI 实际读取了当前 SKILL.md。doctor 自动列出 Codex、WorkBuddy、agents 三种入口，未列出其他客户端不代表安装失败。
+注册完成后请新开会话，确认 AI 实际读取了新版 `SKILL.md`。`doctor` 默认列出 Codex、WorkBuddy、Agents 三个入口，未列出其他入口不代表注册失败。
 
-### 维护者从源码安装
+### 方式二：维护者从源码仓库安装
 
 仓库路径比独立 ZIP 多一层 `skills/dawang-ppt`：
 
 ```sh
-git clone --branch v0.2.0-preview.20261104 --single-branch https://github.com/mujingquan835/Dawang-ppt.git
+git clone --branch v1.0.0-rc.1 --single-branch https://github.com/mujingquan835/Dawang-ppt.git
 cd Dawang-ppt
 npm ci --prefix skills/dawang-ppt/project
 node skills/dawang-ppt/scripts/install.mjs
 node skills/dawang-ppt/scripts/dawang.mjs doctor
 ```
 
-## 4. 制作规则与检查
+## 4. 制作规则与环境自检
 
-### 规则已内置
+### 内置规则默认就绪
 
-制作规则随 skill 分发：`references/rules/general.md`（通用要求）和 `references/rules/work-report.md`（工作汇报、述职与复盘），都是 Dawang-PPT 自己编写的。安装后不需要另外准备资料，也不需要设置环境变量。
+制作规则已随 skill 内置在 `references/rules/general.md`（通用规则）与 `references/rules/work-report.md`（工作汇报、述职与复盘规则），安装依赖后即直接就绪，不需要设置任何环境变量。
 
-旧版用过外部原规则资料的用户，可以设置 `DAWANG_PPT_RULES_PROVIDER=original` 继续使用（资料位置仍由 `DAWANG_PPT_RULES_DIR` 或 `~/.dawang-ppt/production-rules/` 提供）。不设置时一律使用内置规则。
+如果旧版使用者希望继续读取自己本机的外部原规则目录，可按需设置 `DAWANG_PPT_RULES_PROVIDER=original` 并通过 `DAWANG_PPT_RULES_DIR` 指定路径；默认不设置时统一使用内置规则。
 
-### 检查是否就绪
+### 自检确认
 
-独立包执行 `node scripts/dawang.mjs doctor`，确认：
+执行 `node scripts/dawang.mjs doctor`，确认关键字段为：
 
 ```json
 {
@@ -104,143 +100,103 @@ node skills/dawang-ppt/scripts/dawang.mjs doctor
 }
 ```
 
-实际结果还包含路径、指纹和各客户端入口。`runtime: false` 表示运行依赖未就绪；规则为 `missing` 表示安装不完整（内置规则文件缺失），请重新解压 ZIP；使用 `original` 原规则时，`drift` / `unpinned` / `error` 表示资料版本不符、锁缺失或读取失败。doctor 的退出码保留兼容行为，必须看 ready 和 rules 状态，不能仅据退出码判断。不让 AI 自行改锁或加 --allow-drift 绕过检查。
+> 请以各客户端真实入口下的 `scripts/dawang.mjs doctor` 输出为准，不要仅看退出码；`runtime: false` 表示尚未运行 `npm ci --prefix project`。
 
-`usesThisSkill` 只表示相应客户端入口是否指向当前正在检查的 skill。源码目录和独立安装目录不同，可能显示 false；应从实际安装入口再次核对。
+## 5. 日常制稿与常用提示词
 
-## 5. 第一次让 AI 制作
+安装后新开会话，明确指定 `dawang-ppt`，附上材料，说明：**受众、用途、页数、必讲项、可否改文案、风格偏好与交付格式**。
 
-安装后新开会话，明确指定 `dawang-ppt`，附上材料，并说明：受众、用途、页数、必留素材、可否改文案、品牌或视觉要求、交付格式。
+- **季度/年度工作复盘（标准深度）**：
+  > 使用 dawang-ppt，把附件整理成 6 页季度复盘（蓝金色），面向经营负责人。先整理材料并输出大纲评审表（标清必讲与备查去向、保留单位与口径），确认后按标准深度生成离线可编辑 HTML。
+- **精细汇报（精修深度 + 关键页对照）**：
+  > 使用 dawang-ppt，按精修深度制作 5 页项目决策汇报。关键决策页给出对照排法并说明取舍理由，确保表格、指标与图表均可在离线 HTML 中双击修改数值。
+- **仅改排版 / 原稿锁定**：
+  > 使用 dawang-ppt，仅优化附件的版式与信息层级，原文、数字与指定照片锁定，不增删结论，先核对差异再出稿。
+- **基于已保存 HTML 局部返工**：
+  > 使用 dawang-ppt，基于这份保存后的 HTML 仅修改第 2 页数据与标题，其余页、配色和手工位置全部保留，另存为新副本。
 
-通用提示词：
+## 6. 核心命令行入口（开发者 / 进阶用法）
 
-> 使用 dawang-ppt，将附件制作成 6 页季度复盘，面向部门负责人。允许提炼文案，但不补造数据或因果，保留单位、时期、来源和待核状态。先形成逐页主张与可上屏文案，再自主设计并逐页看图检查。默认交付一个可离线编辑、保存的 HTML。
+以下命令均在 skill 根目录（源码仓中为 `skills/dawang-ppt`）下运行：
 
-产品介绍：
+```sh
+# 1. 多源角色摄取（去重、Excel 完整解析、隐私脱敏、证据归类索引与缩略拼图）
+node scripts/dawang.mjs ingest "<本期材料>" --draft "<粗版.pptx>" --history "<参考.pptx>" --note "<口述要求>" --out "<工作目录>/material"
 
-> 使用 dawang-ppt，将这些产品材料制作成 3 页介绍，面向首次接触产品的同事。讲清解决的问题、核心操作和适用范围，优先评估沿用截图的产品视觉语言。保留重要界面内容，不把主要价值只放在图注中。
+# 2. 语义大纲预检（支持 --base 校验原稿数值留存与锁稿边界）
+node scripts/dawang.mjs outline:lint "<工作目录>/outline.json" --pack "<工作目录>/material/material-pack.json" --base "<原大纲.json>" --md "<工作目录>/outline-plan.md"
 
-仅改排版：
+# 3. 语义组版构建（--depth 可选 fast | standard | fine；需要同步导出 PPTX 追加 --pptx）
+node scripts/dawang.mjs fast:build "<工作目录>/outline.json" "<工作目录>/deck.html" --depth standard --workspace "<工作目录>/ws" --preview "<工作目录>/preview.png"
 
-> 使用 dawang-ppt，仅优化附件的布局与文字层级，原文、数据和指定图片锁定，不增删文案，保留已有人工编辑。
+# 4. 局部替换或新增指定页（保留原 HTML 其余页面的手工精修与配色）
+node scripts/dawang.mjs fast:build "<工作目录>/patch.json" "<工作目录>/revised.html" --merge-from "<原副本.html>" --only p3 --workspace "<工作目录>/rev-ws" --preview "<工作目录>/rev.png"
 
-培训材料：
+# 5. 蓝金自由对象 + 原生可编辑数据组件混排
+node references/fusion/blue-gold/tools/modules.mjs
+node references/fusion/blue-gold/tools/compose.mjs "<工作目录>/design.json" "<工作目录>/new-out"
+```
 
-> 使用 dawang-ppt，为新同事整理 5 页操作培训。用步骤和具体例子讲清如何做、常见错误及自查方法。没有依据的案例不要补写，默认不添加讲师备注。
+> 说明：公开仓库与独立分享包不含私有业务案例目录 `references/fusion/blue-gold/local/`。运行 `modules.mjs <查询词>` 在未挂载本机私有案例时会返回 `mode: "original"`，直接按材料自主构图即可。
 
-流程：理解材料 → 完整读取适用原文与逐节适配决定 → 提炼文案 → 自主设计 → 编辑保存 → 内容与看图复核 → 单 HTML 交付。程序检查不能替代逐页内容和视觉评审。AI 新写的定位句与重点句应列出供你确认。
-
-## 6. 手动编辑与保存
+## 7. 离线工作台编辑、数据改数与保存
 
 ![真实编辑器中的改字示例](images/editor-text.png)
 
-分步配图见[实际操作图解](SHOWCASE.md#实际操作图解)。
+1. 用 Chrome / Edge 直接打开交付的单个 `.html` 文件（支持 `file://`，无需启动服务器）。
+2. **自由对象编辑**：单击选中拖动或缩放；双击文本框直接改字；右侧属性栏可调字号、颜色、对齐、裁切、换版式与一键切换 3 套亮底配色。
+3. **4 类原生数据组件编辑**：
+   - **折线图**：默认整体选中，双击或通过侧栏打开数据/设置面板修改数值、目标线、切换折线/面积/柱状/柱折、切换缺口/极值焦点，或在复核面板逐项锁定文案；也可进入内部精修单个图元。
+   - **普通表格**：双击单元格改数、排序或复核，含行内占比条时同步重绘条长。
+   - **柱状图**：双击修改分组/堆叠/横向条形图的类目与数值，实时联动重绘。
+   - **指标卡组**：双击修改数值、同比/环比与目标，跨候选版式保持同步。
+4. **保存与导出副本**：首次点击“保存”或 `⌘S / Ctrl+S` 时选择**当前已存在的原 HTML**并授权写入；也可点击“下载 HTML 副本”另存，重开后即可验证全部改字与改数保留。
 
-1. 用 Chrome / Edge 打开交付 HTML；不需要启动本地服务。
-2. 单击选中对象，拖动移动，控制点缩放；文字双击后进入编辑，侧栏提供对应属性。
-3. 顶部撤销、重做可回退修改；Esc 或点击空白区域退出选择，Tab 保持正常焦点导航。
-4. 图片裁切后检查主体、关键字段和截图文字是否保留。
-5. 第一次点“保存”或按 `⌘S / Ctrl+S`，在文件选择框选择**当前已经存在的原 HTML**并授权写入；不是创建同名空白文件。
-6. 成功写入并关闭后才提示已保存。保存后重开，核对修改保留。浏览器可能再次要求授权。
+> 注意：文本框处于输入焦点时 `⌘Z` 由浏览器管理；失焦后修改请配合副本保存。表格固定行列，表内合计、跨组件重复数字与正文引述数值不会自动跨组件重算，修改后请结合复核面板人工确认。
 
-取消选择、无权限、选错文件、冲突或写入失败时，保持页面打开并按提示处理。浏览器草稿不等于源文件保存；“下载 HTML 副本”是显式导出，不会自动将原文件标为已保存。换浏览器、电脑或移动文件后，可能需要重新关联保存目标。
-
-分享成稿时发送该 HTML 即可。接收者不需要 skill、Node.js 或制作工具；手动保存仍需支持文件写入的浏览器。离线文件内应包含工程快照和必要资源。
-
-## 7. 导出 PPTX、PDF 和图片
+## 8. 导出 PPTX、PDF 和图片
 
 ![当前HTML的实际导出菜单](images/editor-export.png)
 
-在网页使用相应导出入口，或明确要求 AI 输出需要的格式：
+在网页顶栏导出菜单一键触发，或在 CLI 构建时加 `--pptx`：
 
-> 同时导出一份可编辑 PPTX，说明字体及目标 PowerPoint / WPS 客户端尚未验证的部分。
-
-| 格式 | 用途 | 限制 |
+| 格式 | 适用场景 | 说明与边界 |
 |---|---|---|
-| HTML | 离线展示、继续编辑和移交 | 默认交付，保留工程快照与资源 |
-| PPTX | 在 PowerPoint 等工具中编辑 | 字体不嵌入，截图中的文字仍为图片；目标客户端需复核 |
-| PDF | 固定版面发送或打印 | 截图型，正文不可按普通文本选择 |
-| 当前页图片 | 群聊预览、插入文档 | 静态图 |
+| **HTML** | 离线展示、继续改字改数与交接 | 默认单产物交付，自包含工程快照与去重资源 |
+| **PPTX** | PowerPoint / WPS 深度编辑 | 映射原生文字、形状、矢量路径与图片，保留字重与富文本覆盖；字体不嵌入，目标客户端建议目检 |
+| **PDF** | 固定版面发送或打印 | 截图型静态导出，不可按普通文本选中 |
+| **PNG** | 群聊预览、嵌入文档 | 单页静态图 |
 
-不承诺原生数据图表、SmartArt、任意 SVG / 动画、原生 Morph 或跨客户端像素一致。导出前核对当前状态和保存结果。
+## 9. 常见问题与排错
 
-## 8. 让 AI 继续修改已有稿件
-
-重新提交**保存后的 HTML**，说明页码、修改对象和保留范围：
-
-> 使用 dawang-ppt，基于这份保存后的 HTML 修改第 2 页，把标题改成“本季度优先解决两个问题”，放大右侧截图，其余保持不变。不要从最初材料重建覆盖人工修改。
-
-支持的 HTML 会提取可移交工程快照；任意网页和任意 PPTX 不在无损导入范围。发生版本冲突时保留双方，不删除旧工程强行重建。
-
-## 9. 常见问题
-
-| 现象 | 处理 |
+| 现象 | 处理方法 |
 |---|---|
-| node / npm 找不到 | 安装 Node.js 22+，重开终端与客户端 |
-| runtime 为 false | 独立包执行 `npm ci --prefix project`；源码安装使用较长路径 |
-| rules 为 missing | 重新解压完整 ZIP；用 original 原规则时按第4节提供资料 |
-| rules 为 drift / unpinned / error | 核对资料版本和锁文件或联系维护者；不自行改锁 |
-| Chrome executable not found | 安装 Chrome，或将 CHROME_PATH 指向真实可执行文件 |
-| AI 没用此 skill | 新开会话，明确指定 dawang-ppt 并确认它读取正确 SKILL.md |
-| already exists / replace-link required | 有其他安装，按下节显式升级，不删除旧版强装 |
-| 保存时要求选择文件 | 首次关联原 HTML 是预期流程，选中当前文件并授权 |
-| 保存失败或选错工程 | 保持页面打开，按错误提示重新选择，草稿不等于已写盘 |
-| 浏览器不支持源文件写入 | 使用新版 Chrome / Edge；下载副本需显式导出 |
-| 换电脑字体或排版变化 | 安装所需字体，或改用目标电脑已有字体后重新复核导出 |
-| 预览端口冲突 | 让 AI 使用 preview:start 并省略端口以自动分配 |
+| `node` / `npm` 找不到 | 安装 Node.js 22+，重开终端与 AI 客户端 |
+| `doctor` 显示 `runtime: false` | 独立包运行 `npm ci --prefix project`；源码仓运行 `npm ci --prefix skills/dawang-ppt/project` |
+| `Chrome executable not found` | 安装 Chrome，或在客户端启动环境配置 `CHROME_PATH` 指向真实可执行文件 |
+| `already exists / replace-link required` | 已存在旧安装链接，按第 10 节使用 `--replace-link` 显式升级 |
+| 字体子集脚本找不到本机源字体 | 安装对应字体到 `~/Library/Fonts/`，或设置环境变量 `DAWANG_SOURCE_HAN_TTC` / `DAWANG_YOUSHE_TTF` |
+| 软链接调用 `modules.mjs` 无输出 | 请升级至 `v1.0.0-rc.1`（已修复真实路径入口判断） |
+| 换电脑后 PPTX 字体或换行微调 | 安装对应字体，或在目标电脑的 PowerPoint / WPS 中复核调整 |
 
-macOS 浏览器路径示例：
+## 10. 升级、回退与卸载
 
-```sh
-export CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-```
-
-终端中的 export 仅作用于当前终端及其子进程。桌面客户端可能不继承它，需在客户端自己的启动环境中配置。若未改配置，程序也会尝试发现本机浏览器。
-
-## 10. 更新、回退、卸载
-
-新版放到新目录，保留旧版；先装新版依赖并检查 doctor。macOS / Linux 可用 `readlink "$HOME/.codex/skills/dawang-ppt"` 查看旧链接，再在新版 skill 根目录运行：
+升级时保留旧目录，将新版放在新目录并装完依赖、通过 `doctor` 后，先用 `readlink` 查看旧链接指向，再在新版根目录显式切换：
 
 ```sh
 node scripts/install.mjs --replace-link "/旧版实际skill绝对路径"
 ```
 
-其他客户端加 `--target "/该客户端的skill入口"`。占位路径请换成真实绝对路径。只有旧链接匹配时才切换；安装器生成回退 JSON 回执，实体目录会拒绝覆盖。
+其他客户端追加 `--target "/该客户端的skill入口"`。安装器会在目标目录匹配时才切换并生成回退回执，实体目录会拒绝覆盖。
 
-回退：在旧版 skill 根目录运行旧安装器，以新版实际路径作为预期旧目标：
+- **回退**：在旧版根目录运行旧安装器，并将 `--replace-link` 指向新版实际路径。
+- **卸载**：在当前根目录运行 `node scripts/install.mjs --uninstall`（仅移除指向自身的软链接，不删除文件与历史稿件）。
 
-```sh
-node scripts/install.mjs --replace-link "/新版实际skill绝对路径"
-```
+## 11. 下载校验与问题反馈
 
-重新检查实际入口并新开 AI 会话。更新 skill 不自动修改历史 HTML，不为更新编辑器批量重建旧稿。
+Release 页面附带 `SHA256SUMS.txt`：
+- macOS：`shasum -a 256 dawang-ppt-v1.0.0-rc.1.zip`
+- Linux：`sha256sum dawang-ppt-v1.0.0-rc.1.zip`
+- Windows PowerShell：`Get-FileHash dawang-ppt-v1.0.0-rc.1.zip`
 
-卸载：在当前注册的 skill 根目录运行：
-
-```sh
-node scripts/install.mjs --uninstall
-```
-
-其他入口需各加相应 --target。只移除指向自身的注册链接，文件夹和稿件保留，不会替你卸载其他客户端入口。
-
-## 11. 修正版与旧下载的区别
-
-`v0.2.0-preview.20261027` 曾错误地以短规则替代完整读取，不能视为原能力等价版。请使用 `.1` 修正版或之后的预览版（本说明对应 `v0.2.0-preview.20261104`）；不要用旧版 ZIP 继续传播“无需资料即可完整制作”的说法。
-
-修正版恢复了逐节 apply / adapt / replaced / unreviewed 状态、可选设计与格式资料、完整原文 --full 查看、版本漂移阻断及既有用户覆盖边界。公开说明统一产品表述，技术路径、出处与必要版权信息不伪造。程序通过和模型输出相同是两件事；规则对照证据见 [完整规则对照](RULES-PARITY.md)。
-
-之后的版本改用 Dawang-PPT 自己编写的内置汇报规则（`references/rules/`），不再需要外部资料；外部原规则作为可选来源保留（`DAWANG_PPT_RULES_PROVIDER=original`）。
-
-## 12. 校验下载与反馈
-
-下载页提供 SHA256SUMS.txt。macOS 可运行 `shasum -a 256 dawang-ppt-v0.2.0-preview.20261104.zip`，与清单比较；Linux 用 sha256sum，Windows PowerShell 用 Get-FileHash。包内 PACKAGE-MANIFEST.json 列出各文件哈希。
-
-反馈时提供版本、系统、Node.js / 浏览器版本、doctor 状态、步骤与报错；可使用脱敏合成材料复现。不要上传业务原稿、隐私、凭据或完整本机路径日志。程序测试、实际视觉认可、客户端加载和目标 Office 验证分别记录。
-
-## 13. 源码主线（`main`）补充能力说明
-
-从仓库 `main` 分支安装使用时，除上述预览版基础功能外，还包含以下已完成回归验证的日常出稿增强：
-
-- **多源素材摄取与脱敏核查（`dawang ingest`）**：自动对重复文档和图片按内容哈希去重、自动裁剪 Excel 前导空列并识别真实表头与非首列合计行（避免翻倍汇总）、30 行内常规表全量展示并保留超长表合计行、自动脱敏姓名/电话/签字等隐私列、提取照片 EXIF 拍摄时间并在简报顶部生成按阶段归类的「证据归类索引」。
-- **版式解耦大纲评审与边界护栏（`dawang outline:lint`）**：支持顶层 `audience` / `goal` / `throughLine`（口头主线）与逐页 `readerTask` / `evidenceReason` / `selectionNote` / `enrichmentNote`，在 `outline-plan.md` 中提供「纯标题顺读检查」、占比之和/漏斗单调性与单位一致性提醒、隐私图引用拦截；支持可选 `--base <原大纲.json>` 参数确定性核对核心数值留存与增量改动清单，并对 `copyMode: "layout-only"` / `"locked-copy"` 执行零文案变动检查。
-- **增量修饰边界与复盘组件细节**：页面偏空或矩形框偏单薄时，在基础内容不变的前提下优先增量补充页底收束条（`statements[].tone = "judgment"`）或框内半句克制修饰；`periods` 时间轴支持可选 `status: "done" | "active" | "pending"` 适配已结案复盘全完成态；`fast:build` 直接出稿时同步透出 `selectionNotes` 与 `enrichmentNotes` 备查摘要。
+压缩包内另附 `PACKAGE-MANIFEST.json` 记录每个公开源码文件的 SHA-256。反馈问题时请附版本号、系统、Node.js/浏览器版本、`doctor` 输出及脱敏合成复现材料，**切勿上传真实业务原稿、隐私信息或本机凭据**。

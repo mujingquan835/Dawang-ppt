@@ -16,8 +16,14 @@ from pathlib import Path
 from fontTools.subset import Subsetter, Options
 from fontTools.ttLib import TTFont
 
-DEFAULT_SOURCE_HAN_TTC = "/Users/meimaodawang/Library/Fonts/SourceHanSans.ttc"
-DEFAULT_YOUSHE_TTF = "/Users/meimaodawang/Library/Fonts/优设标题黑.ttf"
+DEFAULT_SOURCE_HAN_TTC = os.environ.get(
+    "DAWANG_SOURCE_HAN_TTC",
+    str(Path.home() / "Library" / "Fonts" / "SourceHanSans.ttc"),
+)
+DEFAULT_YOUSHE_TTF = os.environ.get(
+    "DAWANG_YOUSHE_TTF",
+    str(Path.home() / "Library" / "Fonts" / "优设标题黑.ttf"),
+)
 
 # Subfont indices verified in SourceHanSans.ttc:
 #    7: SourceHanSansSC-Light   (300) — crisp, airy body / captions / labels / units

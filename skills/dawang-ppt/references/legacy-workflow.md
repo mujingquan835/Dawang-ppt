@@ -1,7 +1,6 @@
 # Dawang-PPT 深度复核与旧版完整流程（按需参考）
 
-> 日常出稿默认走主文档 `SKILL.md` 中的三步极速链路（`ingest` → `fast:build --preview` → 单图校验）。
-> 仅当用户明确要求**完整合规清单（`ruleChecklist`）、独立复核（`review:rules`）或基于旧 `authored.json` / `deck-project.json` 局部修订（`patch:project` / `publish:html`）**时，再按本文件执行。
+> 日常制作按[主手册](../SKILL.md)和[制作入口](fusion/production.md)执行。这里只查所需的旧工程操作或用户明确要求的深度复核。独立评审会另行调用评审者，普通审稿不自动发起。
 
 ## 1. 环境诊断与规则读取
 
